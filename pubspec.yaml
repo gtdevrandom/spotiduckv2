@@ -1,0 +1,26 @@
+name: spoti_duck
+description: "A modern Android music player with background playback."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.8.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  audio_session: ^0.2.4
+  audio_service: ^0.18.18
+  just_audio: ^0.10.5
+  path_provider: ^2.1.5
+  shared_preferences: ^2.5.3
+  http: ^1.4.0
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

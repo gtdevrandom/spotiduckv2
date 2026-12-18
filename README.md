@@ -1,75 +1,120 @@
-# Rôle et Objectif
-Tu es un développeur mobile senior spécialisé en **Android / React Native (ou Flutter)** et en architecture **CI/CD GitHub Actions**.
-Ta mission est de partir du dépôt **SpotiDuck** (`https://github.com/23fpsz/SpotiDuck-Releases`) — ou de reproduire/adapter sa logique de streaming/téléchargement — pour créer une **application mobile Android complète**, moderne, fluide, et **téléchargeable directement en `.apk` via GitHub Releases**.
+# SpotiDuck
 
----
+<p align="center">
+  <a href="https://github.com/gtdevrandom/spotiduckv2/releases/latest">
+    <img src="https://img.shields.io/badge/Download-Latest_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" />
+  </a>
+</p>
 
-## 1. Analyse et Contraintes Initiales
-1. Examine la structure actuelle, les fonctionnalités et les limitations du projet **SpotiDuck** (recherche de titres, streaming audio, gestion des playlists, cache/téléchargement, etc.).
-2. Identifie les points de friction ergonomiques et techniques (notamment la mise en veille de l'audio en arrière-plan).
-3. Choisis l'architecture la plus adaptée et maintenable (privilégie **Flutter** ou **React Native / Expo** ou **Kotlin natif Android** selon ce qui offre le meilleur support pour la lecture en arrière-plan et la compilation APK via GitHub Actions). Justifie brièvement ton choix avant de coder.
+SpotiDuck est un **prototype de lecteur Android** construit avec **Flutter**. Il propose une interface sombre OLED, un mini-lecteur persistant, un écran de lecture plein écran et la lecture en arrière-plan via Android MediaSession. Le catalogue livré est une démonstration statique, pas un moteur de recherche dans un service musical.
 
----
+> L'application est indépendante des services commerciaux Spotify et utilise un catalogue de démonstration accessible publiquement. Les utilisateurs doivent respecter les droits et les conditions d'utilisation des contenus qu'ils ajoutent.
 
-## 2. Refonte UI / UX (Priorité Design)
-Améliore radicalement l'interface pour offrir une expérience proche des meilleurs lecteurs musicaux modernes (type Spotify / Apple Music / RiMusic) :
-* **Thème sombre par défaut** (OLED-friendly, noir profond `#0D0D0F` avec accents vert/canard ou couleur dynamique extraite de la pochette de l'album).
-* **Navigation fluide** : Barre de navigation inférieure simple (Accueil, Recherche, Bibliothèque, Paramètres).
-* **Mini-lecteur persistant** au-dessus de la barre de navigation avec pochette, titre, artiste, bouton play/pause et barre de progression fine.
-* **Écran de lecture plein écran** :
-  * Pochette haute résolution avec coins arrondis et léger effet de glow dynamique.
-  * Barre de recherche temporelle interactive (seekbar).
-  * Contrôles clairs : Aléatoire, Précédent, Play/Pause, Suivant, Répéter, Favori, File d'attente.
-  * Option pour afficher les paroles (si disponibles) ou les détails du morceau.
-* **Animations et retours fluides** : transitions propres entre les écrans, skeleton loaders pendant le chargement, retour haptique léger sur les boutons clés.
+## Architecture choisie
 
----
+**Flutter** offre ici le meilleur équilibre entre rapidité de développement, interface cohérente Android/iOS et intégration Android native pour la lecture. Le projet utilise :
 
-## 3. Lecture en Arrière-Plan et Écran Éteint (EXIGENCE CRITIQUE)
-L'application **doit fonctionner parfaitement lorsque l'écran est éteint** ou que l'utilisateur change d'application. Mets en place l'intégralité de la pile native nécessaire :
-1. **Foreground Service (Android)** :
-   * Utilise un service de lecture audio au premier plan dédié (`foregroundServiceType="mediaPlayback"` dans `AndroidManifest.xml`).
-   * Déclare toutes les permissions requises : `INTERNET`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS` (Android 13+).
-2. **Contrôles de Notification & Écran de Verrouillage (MediaSession)** :
-   * Intègre `MediaSession` / `MediaStyle` (ex: via `just_audio` + `audio_service` sur Flutter, `react-native-track-player` sur RN, ou `Media3 / ExoPlayer` en Kotlin).
-   * La notification persistante doit afficher : pochette, titre, artiste, barre de progression, et les boutons **Précédent / Play-Pause / Suivant / Fermer**.
-3. **Gestion du Focus Audio et du Matériel** :
-   * Pause automatique lors du débranchement d'un casque / déconnexion Bluetooth.
-   * Gestion propre du `AudioFocus` (baisser le volume ou mettre en pause lors d'un appel ou d'une notification vocale).
-   * Prise en charge des boutons physiques / commandes Bluetooth / casque.
-4. **Résistance au Doze Mode / Optimisation Batterie** :
-   * Ajoute dans les paramètres de l'app un bouton pratique permettant à l'utilisateur d'exclure l'application de l'optimisation de batterie Android (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) pour éviter que le système ne tue la musique après quelques minutes écran éteint.
+- `just_audio` pour la lecture audio ;
+- `audio_service` pour la notification persistante, les boutons média, le verrouillage et les commandes Bluetooth/casque ;
+- Android `Media3`/AudioService avec `FOREGROUND_SERVICE_MEDIA_PLAYBACK` ;
+- `shared_preferences` pour les paramètres et playlists locales ;
+- `path_provider` pour le cache hors-ligne ;
+- GitHub Actions pour les builds `.apk`.
 
----
+## Arborescence
 
-## 4. Fonctionnalités Essentielles à Conserver / Ajouter
-* Recherche rapide avec historique récent et suggestions.
-* Gestion des **playlists locales** (créer, renommer, ajouter/retirer des titres, réorganiser).
-* **Mode hors-ligne / Cache intelligent** : possibilité de télécharger un titre ou une playlist en local pour l'écouter sans connexion.
-* **Égaliseur ou réglages audio** simples (qualité audio, fondu enchaîné / crossfade optionnel, minuteur de sommeil / sleep timer).
-* Sauvegarde et restauration des paramètres / playlists (export/import JSON).
+```text
+lib/
+  main.dart         # démarrage Flutter et AudioService
+  app.dart          # écrans, navigation et interface
+  audio_handler.dart # lecture, MediaSession et mode hors-ligne
+  catalog.dart      # catalogue de démonstration
+android/
+  app/src/main/
+    AndroidManifest.xml
+    kotlin/com/spotiduck/app/MainActivity.kt
+.github/workflows/release.yml
+```
 
----
+## Captures d'écran
 
-## 5. Build Automatisé & Distribution sur GitHub
-Configure le projet pour que l'application soit **facilement téléchargeable depuis GitHub** sans avoir à compiler soi-même :
-1. Crée un workflow **GitHub Actions** (`.github/workflows/release.yml`) qui :
-   * Se déclenche à chaque push de tag `v*` (et manuellement via `workflow_dispatch`).
-   * Installe l'environnement nécessaire (JDK, SDK Android, Flutter/Node selon la stack).
-   * Compile un **APK de release signé** (ou non signé prêt à installer si pas de secrets configurés, avec instructions pour ajouter le keystore en secrets GitHub).
-   * Génère automatiquement une **GitHub Release** contenant le fichier `.apk` prêt au téléchargement et un changelog généré automatiquement.
-2. Rédige un `README.md` clair et soigné contenant :
-   * Une présentation rapide et des emplacements pour les captures d'écran.
-   * Un bouton / lien direct vers la page **Releases** pour télécharger le dernier APK.
-   * Les étapes d'installation (autoriser les sources inconnues, désactiver l'optimisation batterie si besoin).
-   * Les instructions pour compiler le projet en local.
+Les captures de l'application seront ajoutées ici après un premier build Android validé.
 
----
+## Fonctionnalités
 
-## 6. Livrables Attendus
-Procède étape par étape :
-1. Présente l'architecture choisie et l'arborescence des fichiers.
-2. Fournis le code complet et fonctionnel (pas de placeholders `// TODO` sur les parties critiques comme le service de lecture écran éteint).
-3. Fournis les fichiers de configuration natifs (`AndroidManifest.xml`, `build.gradle`, etc.).
-4. Fournis le workflow `.github/workflows/release.yml`.
-5. Fournis le `README.md` final.
+- Thème sombre OLED profond ;
+- Accueil, recherche, bibliothèque et paramètres ;
+- Mini-lecteur persistant avec seekbar ;
+- Lecture plein écran ;
+- Piste suivante/précédente, reprise, pause et notification Android ;
+- Téléchargement de pistes dans le stockage local ;
+- Création de playlists locales ;
+- Export JSON de sauvegarde ;
+- Actions clavier, casque, Bluetooth et verrouillage via MediaSession.
+
+## Permissions Android
+
+Le manifeste déclare `INTERNET`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS` et `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+
+Pour améliorer la stabilité en arrière-plan :
+
+1. Ouvrez **Paramètres > Applications > SpotiDuck**.
+2. Ouvrez **Batterie**.
+3. Sélectionnez **Non restreint** ou désactivez l'optimisation batterie.
+
+## Installation
+
+1. Téléchargez le dernier APK depuis la [page Releases](https://github.com/gtdevrandom/spotiduckv2/releases/latest).
+2. Autorisez l'installation depuis votre navigateur ou votre gestionnaire de fichiers : **Paramètres > Applications > Accès spéciaux > Installer des applications inconnues**.
+3. Ouvrez le fichier `.apk` et touchez **Installer**.
+
+## Compiler localement
+
+Prérequis : Flutter 3.32+ (canal stable, Dart 3.8+), JDK 17 et Android SDK.
+
+```bash
+flutter create --platforms=android --no-pub .
+flutter pub get
+flutter run
+flutter build apk --release
+```
+
+L'APK est produit dans `build/app/outputs/flutter-apk/app-release.apk`.
+
+## Build et Releases GitHub
+
+Le workflow `.github/workflows/release.yml` :
+
+- fonctionne sur les pushes vers `main`, les tags `v*` et par exécution manuelle ;
+- installe JDK 17, Android SDK et Flutter ;
+- analyse le code et compile un APK de release ;
+- publie automatiquement une GitHub Release avec notes générées ;
+- téléverse l'APK comme artifact pour les lancements manuels.
+
+Créer une release :
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+## Signature optionnelle
+
+Sans secrets, GitHub produit un APK signé avec la clé de debug disponible pendant le build. Pour une signature permanente :
+
+1. Générez un keystore :
+   ```bash
+   keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+   ```
+2. Encodez-le en base64 :
+   ```bash
+   # PowerShell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("upload-keystore.jks"))
+   ```
+3. Ajoutez dans **GitHub > Settings > Secrets and variables > Actions** :
+   - `ANDROID_KEYSTORE_BASE64`
+   - `ANDROID_KEY_ALIAS`
+   - `ANDROID_KEY_PASSWORD`
+   - `ANDROID_STORE_PASSWORD`
+
+Le workflow détectera automatiquement les secrets et configurera la clé de release.
