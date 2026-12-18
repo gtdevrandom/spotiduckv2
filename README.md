@@ -48,9 +48,12 @@ Les captures de l'application seront ajoutées ici après un premier build Andro
 - Mini-lecteur persistant avec seekbar ;
 - Lecture plein écran ;
 - Piste suivante/précédente, reprise, pause et notification Android ;
+- Recherche avec historique récent ;
 - Téléchargement de pistes dans le stockage local ;
-- Création de playlists locales ;
-- Export JSON de sauvegarde ;
+- Création, renommage, suppression et réorganisation de playlists locales ;
+- Favoris, file d'attente, aléatoire et répétition ;
+- Export/import JSON de sauvegarde ;
+- Qualité audio, fondu enchaîné et minuteur de sommeil ;
 - Actions clavier, casque, Bluetooth et verrouillage via MediaSession.
 
 ## Permissions Android

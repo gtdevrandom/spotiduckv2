@@ -15,6 +15,9 @@ class SpotiDuckAudioHandler extends BaseAudioHandler
   final AudioPlayer player = AudioPlayer();
   final List<Track> tracks = List.of(demoCatalog);
   Future<void>? _sessionSetup;
+  Timer? _sleepTimer;
+  bool _shuffleEnabled = false;
+  AudioServiceRepeatMode _repeatMode = AudioServiceRepeatMode.none;
   int index = 0;
 
   SpotiDuckAudioHandler() {
@@ -45,6 +48,15 @@ class SpotiDuckAudioHandler extends BaseAudioHandler
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
     session.becomingNoisyEventStream.listen((_) => player.pause());
+    session.interruptionEventStream.listen((event) {
+      if (event.begin) {
+        if (event.type == AudioInterruptionType.unknown ||
+            event.type == AudioInterruptionType.pause ||
+            event.type == AudioInterruptionType.duck) {
+          player.pause();
+        }
+      }
+    });
   }
 
   MediaItem _toMediaItem(Track track) => MediaItem(
@@ -83,7 +95,10 @@ class SpotiDuckAudioHandler extends BaseAudioHandler
       updatePosition: player.position,
       bufferedPosition: player.bufferedPosition,
       speed: player.speed,
-      repeatMode: AudioServiceRepeatMode.none,
+      repeatMode: _repeatMode,
+      shuffleMode: _shuffleEnabled
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none,
     ));
   }
 
@@ -102,6 +117,32 @@ class SpotiDuckAudioHandler extends BaseAudioHandler
       }
       throw ArgumentError.value(trackId, 'id', 'Unknown track');
     }
+    if (name == 'toggleShuffle') {
+      _shuffleEnabled = !_shuffleEnabled;
+      await player.setShuffleModeEnabled(_shuffleEnabled);
+      _broadcastState(player.playbackEvent);
+    }
+    if (name == 'toggleRepeat') {
+      if (_repeatMode == AudioServiceRepeatMode.none) {
+        _repeatMode = AudioServiceRepeatMode.all;
+        await player.setLoopMode(LoopMode.all);
+      } else if (_repeatMode == AudioServiceRepeatMode.all) {
+        _repeatMode = AudioServiceRepeatMode.one;
+        await player.setLoopMode(LoopMode.one);
+      } else {
+        _repeatMode = AudioServiceRepeatMode.none;
+        await player.setLoopMode(LoopMode.off);
+      }
+      _broadcastState(player.playbackEvent);
+    }
+    if (name == 'sleepTimer') {
+      _sleepTimer?.cancel();
+      final minutes = extras?['minutes'] as int?;
+      if (minutes != null && minutes > 0) {
+        _sleepTimer = Timer(Duration(minutes: minutes), pause);
+      }
+    }
+    return null;
   }
 
   @override

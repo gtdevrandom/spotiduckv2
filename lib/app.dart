@@ -97,6 +97,28 @@ class _SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<_SearchPage> {
   String query = '';
+  List<String> history = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (mounted) {
+        setState(() => history = List<String>.of(prefs.getStringList('search_history') ?? const []));
+      }
+    });
+  }
+
+  Future<void> _submit(String value) async {
+    final normalized = value.trim();
+    if (normalized.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    history.remove(normalized);
+    history.insert(0, normalized);
+    history = history.take(8).toList();
+    await prefs.setStringList('search_history', history);
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -108,6 +130,7 @@ class _SearchPageState extends State<_SearchPage> {
         children: [
           TextField(
             onChanged: (value) => setState(() => query = value),
+            onSubmitted: _submit,
             decoration: const InputDecoration(
               hintText: 'Titres, artistes, albums',
               prefixIcon: Icon(Icons.search),
@@ -115,6 +138,20 @@ class _SearchPageState extends State<_SearchPage> {
             ),
           ),
           const SizedBox(height: 16),
+          if (query.isEmpty && history.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: history
+                    .map((term) => ActionChip(
+                          label: Text(term),
+                          onPressed: () => setState(() => query = term),
+                        ))
+                    .toList(),
+              ),
+            ),
           ...results.map((track) => TrackTile(track: track)),
         ],
       ),
@@ -232,6 +269,52 @@ class _LibraryPageState extends State<_LibraryPage> {
     }
   }
 
+  Future<void> renamePlaylist(String name) async {
+    final controller = TextEditingController(text: name);
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Renommer la playlist'),
+        content: TextField(controller: controller, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Renommer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || nextName == null || nextName.isEmpty || nextName == name || playlists.contains(nextName)) return;
+    setState(() {
+      final index = playlists.indexOf(name);
+      playlists[index] = nextName;
+      playlistTracks[nextName] = playlistTracks.remove(name) ?? const [];
+    });
+    await _persistPlaylists();
+  }
+
+  Future<void> deletePlaylist(String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Supprimer la playlist ?'),
+        content: Text('« $name » sera retirée de votre bibliothèque.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Supprimer')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() {
+      playlists.remove(name);
+      playlistTracks.remove(name);
+    });
+    await _persistPlaylists();
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -249,7 +332,17 @@ class _LibraryPageState extends State<_LibraryPage> {
                 leading: const Icon(Icons.queue_music),
                 title: Text(name),
                 subtitle: Text('${playlistTracks[name]?.length ?? 0} titres'),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: PopupMenuButton<String>(
+                  tooltip: 'Options',
+                  onSelected: (value) {
+                    if (value == 'rename') renamePlaylist(name);
+                    if (value == 'delete') deletePlaylist(name);
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                    PopupMenuItem(value: 'delete', child: Text('Supprimer')),
+                  ],
+                ),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -357,9 +450,39 @@ class _PlaylistPageState extends State<_PlaylistPage> {
   }
 }
 
-class _SettingsPage extends StatelessWidget {
+class _SettingsPage extends StatefulWidget {
   const _SettingsPage();
+  @override
+  State<_SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<_SettingsPage> {
   static const _platform = MethodChannel('com.spotiduck.app/settings');
+  double quality = 2;
+  double crossfade = 0;
+  int sleepMinutes = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() {
+        quality = prefs.getDouble('audio_quality') ?? 2;
+        crossfade = prefs.getDouble('crossfade_seconds') ?? 0;
+        sleepMinutes = prefs.getInt('sleep_minutes') ?? 0;
+      });
+    });
+  }
+
+  Future<void> _saveAudioSetting(String key, num value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value is int) {
+      await prefs.setInt(key, value);
+    } else {
+      await prefs.setDouble(key, value.toDouble());
+    }
+  }
 
   Future<void> _exportBackup(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
@@ -393,6 +516,36 @@ class _SettingsPage extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error.message ?? 'Impossible d’ouvrir les paramètres batterie')),
+        );
+      }
+    }
+  }
+
+  Future<void> importBackup() async {
+    try {
+      final json = await _platform.invokeMethod<String>('importBackup');
+      if (json == null) return;
+      final decoded = jsonDecode(json);
+      if (decoded is! Map || decoded['playlists'] is! Map) {
+        throw const FormatException('Le fichier ne contient pas de playlists SpotiDuck');
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('playlist_data', jsonEncode(decoded['playlists']));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sauvegarde importée')),
+        );
+      }
+    } on FormatException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import invalide : ${error.message}')),
+        );
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message ?? 'Échec de l’import')),
         );
       }
     }
@@ -435,6 +588,70 @@ class _SettingsPage extends StatelessWidget {
                 }
               }
             },
+          ),
+          ListTile(
+            leading: const Icon(Icons.restore),
+            title: const Text('Importer une sauvegarde'),
+            subtitle: const Text('Restaure les playlists depuis un fichier JSON'),
+            onTap: importBackup,
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.graphic_eq),
+            title: const Text('Qualité audio'),
+            subtitle: const Text('Préférence enregistrée pour les sources compatibles'),
+            trailing: DropdownButton<double>(
+              value: quality,
+              onChanged: (value) async {
+                if (value == null) return;
+                setState(() => quality = value);
+                await _saveAudioSetting('audio_quality', value);
+              },
+              items: const [
+                DropdownMenuItem(value: 1, child: Text('Éco')),
+                DropdownMenuItem(value: 2, child: Text('Standard')),
+                DropdownMenuItem(value: 3, child: Text('Élevée')),
+              ],
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.blur_on),
+            title: const Text('Fondu enchaîné'),
+            subtitle: Text(crossfade == 0 ? 'Désactivé' : '${crossfade.round()} secondes'),
+            trailing: SizedBox(
+              width: 160,
+              child: Slider(
+                value: crossfade,
+                max: 12,
+                divisions: 12,
+                label: crossfade == 0 ? 'Off' : '${crossfade.round()} s',
+                onChanged: (value) => setState(() => crossfade = value),
+                onChangeEnd: (value) => _saveAudioSetting('crossfade_seconds', value),
+              ),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.bedtime),
+            title: const Text('Minuteur de sommeil'),
+            subtitle: Text(sleepMinutes == 0 ? 'Désactivé' : '$sleepMinutes minutes'),
+            trailing: DropdownButton<int>(
+              value: sleepMinutes,
+              onChanged: (value) async {
+                if (value == null) return;
+                setState(() => sleepMinutes = value);
+                await _saveAudioSetting('sleep_minutes', value);
+                await audioHandler.customAction(
+                  'sleepTimer',
+                  {'minutes': value},
+                );
+              },
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('Off')),
+                DropdownMenuItem(value: 15, child: Text('15 min')),
+                DropdownMenuItem(value: 30, child: Text('30 min')),
+                DropdownMenuItem(value: 60, child: Text('60 min')),
+              ],
+            ),
           ),
         ],
       ),
@@ -489,6 +706,7 @@ class TrackTile extends StatelessWidget {
   }
 
   Future<void> _play(BuildContext context) async {
+    await HapticFeedback.lightImpact();
     try {
       final granted = await _platform.invokeMethod<bool>('requestNotifications');
       if (granted == false && context.mounted) {
@@ -676,12 +894,86 @@ class FullPlayer extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
+                    IconButton(
+                      tooltip: 'Aléatoire',
+                      onPressed: () => audioHandler.customAction('toggleShuffle'),
+                      icon: const Icon(Icons.shuffle),
+                    ),
                     IconButton(onPressed: audioHandler.skipToPrevious, icon: const Icon(Icons.skip_previous, size: 34)),
                     IconButton(
                       onPressed: playing ? audioHandler.pause : audioHandler.play,
                       icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_filled, size: 72),
                     ),
                     IconButton(onPressed: audioHandler.skipToNext, icon: const Icon(Icons.skip_next, size: 34)),
+                    IconButton(
+                      tooltip: 'Répéter',
+                      onPressed: () => audioHandler.customAction('toggleRepeat'),
+                      icon: const Icon(Icons.repeat),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    IconButton(
+                      tooltip: 'Favori',
+                      onPressed: () async {
+                        final prefs = await SharedPreferences.getInstance();
+                        final favorites = prefs.getStringList('favorites') ?? const [];
+                        final updated = List<String>.of(favorites);
+                        if (updated.contains(item.id)) {
+                          updated.remove(item.id);
+                        } else {
+                          updated.add(item.id);
+                        }
+                        await prefs.setStringList('favorites', updated);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(updated.contains(item.id)
+                                ? 'Ajouté aux favoris'
+                                : 'Retiré des favoris')),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.favorite_border),
+                    ),
+                    IconButton(
+                      tooltip: 'File d’attente',
+                      onPressed: () => showModalBottomSheet(
+                        context: context,
+                        builder: (_) => ListView(
+                          shrinkWrap: true,
+                          children: demoCatalog
+                              .map((track) => TrackTile(track: track))
+                              .toList(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.queue_music),
+                    ),
+                    IconButton(
+                      tooltip: 'Détails',
+                      onPressed: () => showModalBottomSheet(
+                        context: context,
+                        builder: (_) => Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item.title,
+                                  style: Theme.of(context).textTheme.headlineSmall),
+                              const SizedBox(height: 8),
+                              Text(item.artist ?? ''),
+                              if (item.album != null) Text(item.album!),
+                              const SizedBox(height: 16),
+                              const Text('Paroles non disponibles pour ce titre.',
+                                  style: TextStyle(color: Colors.white70)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.lyrics_outlined),
+                    ),
                   ],
                 ),
               ],

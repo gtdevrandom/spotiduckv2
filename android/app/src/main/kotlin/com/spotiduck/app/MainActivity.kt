@@ -14,6 +14,7 @@ import java.io.IOException
 class MainActivity : AudioServiceActivity() {
     private var pendingExportResult: MethodChannel.Result? = null
     private var pendingExportJson: String? = null
+    private var pendingImportResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -82,6 +83,23 @@ class MainActivity : AudioServiceActivity() {
                         result.error("export_unavailable", error.message, null)
                     }
                 }
+                "importBackup" -> {
+                    if (pendingImportResult != null) {
+                        result.error("import_in_progress", "An import is already in progress", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingImportResult = result
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                        }
+                        startActivityForResult(intent, IMPORT_REQUEST_CODE)
+                    } catch (error: android.content.ActivityNotFoundException) {
+                        pendingImportResult = null
+                        result.error("import_unavailable", error.message, null)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -103,6 +121,24 @@ class MainActivity : AudioServiceActivity() {
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == IMPORT_REQUEST_CODE) {
+            val result = pendingImportResult ?: return
+            pendingImportResult = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                result.success(null)
+                return
+            }
+            try {
+                val input = contentResolver.openInputStream(data.data!!)
+                    ?: throw IOException("Could not open the selected backup")
+                input.use { stream ->
+                    result.success(stream.bufferedReader().use { it.readText() })
+                }
+            } catch (error: IOException) {
+                result.error("import_failed", error.message, null)
+            }
+            return
+        }
         if (requestCode != EXPORT_REQUEST_CODE) return
 
         val result = pendingExportResult ?: return
@@ -128,5 +164,6 @@ class MainActivity : AudioServiceActivity() {
     companion object {
         private const val EXPORT_REQUEST_CODE = 7402
         private const val NOTIFICATION_REQUEST_CODE = 7403
+        private const val IMPORT_REQUEST_CODE = 7404
     }
 }
