@@ -208,8 +208,11 @@ class SpotiDuckAudioHandler extends BaseAudioHandler
     }
     if (name == 'sleepTimer') {
       _sleepTimer?.cancel();
+      final seconds = extras?['seconds'] as int?;
       final minutes = extras?['minutes'] as int?;
-      if (minutes != null && minutes > 0) {
+      if (seconds != null && seconds > 0) {
+        _sleepTimer = Timer(Duration(seconds: seconds), pause);
+      } else if (minutes != null && minutes > 0) {
         _sleepTimer = Timer(Duration(minutes: minutes), pause);
       }
     }

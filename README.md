@@ -6,9 +6,11 @@
   </a>
 </p>
 
-SpotiDuck est un lecteur Android construit avec **Flutter**. Il analyse la bibliothèque audio locale, lit les fichiers sélectionnés en arrière-plan et se connecte à Spotify via l’API officielle pour afficher le compte, les playlists, les titres aimés, l’historique et les résultats de recherche. Les titres Spotify peuvent être lancés et contrôlés sur un appareil Spotify Connect.
+SpotiDuck est un lecteur audio Android construit avec **Flutter** et une télécommande Spotify Connect. Il analyse et lit la musique présente sur l’appareil en arrière-plan. Avec un compte Spotify connecté, il permet aussi de parcourir une partie du catalogue et de commander la lecture sur un appareil Spotify Connect.
 
-> SpotiDuck ne peut pas reproduire l’ensemble du service Spotify. Il n’extrait, ne télécharge et ne diffuse pas l’audio protégé Spotify. La lecture Spotify est effectuée par Spotify sur un appareil Connect actif; le démarrage de lecture à distance requiert Spotify Premium. Les fichiers locaux restent lus directement par SpotiDuck.
+> SpotiDuck ne peut pas reproduire l’ensemble du service Spotify. L’API officielle permet ici de parcourir le catalogue et de commander Spotify Connect, mais pas de lire les flux audio protégés directement dans SpotiDuck, de télécharger la musique Spotify ni de reproduire toutes les fonctions de Spotify. La lecture Spotify est effectuée par Spotify sur un appareil Connect actif; le démarrage de lecture à distance et le seek requièrent un compte Premium et un appareil actif. Les fichiers locaux restent lus directement par SpotiDuck.
+
+**Périmètre produit :** SpotiDuck vise un lecteur de fichiers locaux fiable et un contrôleur Spotify Connect, pas un remplacement de l’application Spotify. L’onglet **Recherche** permet de choisir explicitement entre **Local + démos** et **Spotify**. La recherche Spotify expose titres, albums, artistes et playlists; certaines pages, notamment les artistes, s’ouvrent dans Spotify.
 
 ## Architecture choisie
 
@@ -50,19 +52,22 @@ Les captures de l'application seront ajoutées ici après un premier build Andro
 - Accueil, recherche, bibliothèque et paramètres ;
 - Analyse de la musique locale Android (permission demandée au scan) ;
 - Parcours des albums et artistes locaux, avec une file de lecture dédiée ;
-- Recherche dans les titres, artistes et albums locaux ;
-- Connexion Spotify, profil, affichage et création de playlists privées, et titres de playlists ;
+- Recherche locale dans les titres, artistes et albums, avec choix séparé de la recherche Spotify ;
+- Connexion Spotify, profil et affichage des playlists du compte ;
 - Titres aimés, écoutes récentes et recherche dans le catalogue Spotify ;
-- Ajout/retrait des titres aimés et ajout de morceaux aux playlists Spotify ;
-- Commandes Spotify Connect (lecture d’un titre, pause/reprise, précédent/suivant et sélection d’un appareil) ;
+- Recherche Spotify par titres, albums, artistes et playlists ;
+- Création de playlists, renommage des playlists possédées, retrait de la bibliothèque, et ajout/retrait de titres ;
+- Ajout/retrait des titres aimés depuis les résultats et les listes ;
+- Commandes Spotify Connect (lecture, pause/reprise, précédent/suivant, seek, aléatoire, répétition et sélection d’un appareil) ;
+- Écran de lecture Spotify avec pochette et progression synchronisée ;
 - Mini-lecteur persistant avec seekbar ;
 - Lecture plein écran ;
 - Piste suivante/précédente, reprise, pause et notification Android ;
-- Recherche avec historique récent ;
-- Téléchargement des sources locales compatibles (jamais des flux Spotify) ;
+- Historique récent de recherche locale ;
+- Cache hors ligne des sources audio directes compatibles (pistes de démonstration uniquement; jamais des fichiers Spotify ni la musique protégée Spotify) ;
 - Création, renommage, suppression et réorganisation de playlists locales ;
 - Favoris, file d'attente, aléatoire et répétition ;
-- Export/import JSON de sauvegarde ;
+- Export/import JSON versionné des playlists locales, favoris, historique local et réglage du minuteur (les jetons et le compte Spotify ne sont jamais exportés) ;
 - Minuteur de sommeil ;
 - Actions clavier, casque, Bluetooth et verrouillage via MediaSession.
 
@@ -151,4 +156,6 @@ Les Releases GitHub ne sont publiées que si un keystore persistant est configur
 
 Le workflow détectera automatiquement ces secrets et configurera la clé de release. Conservez une copie sécurisée du keystore : les versions ultérieures doivent être signées avec la même clé pour s'installer comme mise à jour.
 
-La qualité audio configurable et le fondu enchaîné ne sont pas pris en charge par le lecteur actuel et ne sont donc pas proposés dans les paramètres.
+Le minuteur mémorise son échéance et reprend avec le temps restant après le redémarrage de l’application. La sauvegarde importée est validée avant application; les anciens fichiers de sauvegarde contenant uniquement les playlists restent acceptés.
+
+La qualité audio configurable, le fondu enchaîné, les paroles, les recommandations personnalisées, les radios et le téléchargement hors ligne Spotify ne sont pas pris en charge. La notification Android MediaSession contrôle le lecteur local; les contrôles Spotify Connect restent dans l’interface Spotify de SpotiDuck ou dans l’application Spotify.

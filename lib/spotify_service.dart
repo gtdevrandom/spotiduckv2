@@ -16,6 +16,33 @@ class SpotifyException implements Exception {
   String toString() => message;
 }
 
+typedef SpotifyAuthenticator = Future<String> Function({
+  required String url,
+  required String callbackUrlScheme,
+});
+
+abstract class SpotifyTokenStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+class _SecureSpotifyTokenStore implements SpotifyTokenStore {
+  const _SecureSpotifyTokenStore();
+
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
 class SpotifyPlaylist {
   const SpotifyPlaylist({
     required this.id,
@@ -23,6 +50,7 @@ class SpotifyPlaylist {
     required this.trackCount,
     required this.imageUrl,
     required this.owner,
+    required this.ownerId,
   });
 
   final String id;
@@ -30,6 +58,7 @@ class SpotifyPlaylist {
   final int trackCount;
   final String imageUrl;
   final String owner;
+  final String ownerId;
 
   factory SpotifyPlaylist.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -47,6 +76,9 @@ class SpotifyPlaylist {
       imageUrl: _firstImage(images),
       owner: owner is Map && owner['display_name'] is String
           ? owner['display_name'] as String
+          : '',
+      ownerId: owner is Map && owner['id'] is String
+          ? owner['id'] as String
           : '',
     );
   }
@@ -114,6 +146,69 @@ class SpotifyTrack {
   }
 }
 
+class SpotifyAlbum {
+  const SpotifyAlbum({
+    required this.id,
+    required this.name,
+    required this.artist,
+    required this.imageUrl,
+    required this.trackCount,
+  });
+
+  final String id;
+  final String name;
+  final String artist;
+  final String imageUrl;
+  final int trackCount;
+
+  factory SpotifyAlbum.fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final name = json['name'];
+    if (id is! String || name is! String) {
+      throw const FormatException('Album Spotify invalide.');
+    }
+    final artists = json['artists'];
+    return SpotifyAlbum(
+      id: id,
+      name: name,
+      artist: artists is List
+          ? artists
+                .whereType<Map>()
+                .map((artist) => artist['name'])
+                .whereType<String>()
+                .join(', ')
+          : '',
+      imageUrl: _firstImage(json['images']),
+      trackCount: _integer(json['total_tracks']),
+    );
+  }
+}
+
+class SpotifyArtist {
+  const SpotifyArtist({
+    required this.id,
+    required this.name,
+    required this.imageUrl,
+  });
+
+  final String id;
+  final String name;
+  final String imageUrl;
+
+  factory SpotifyArtist.fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final name = json['name'];
+    if (id is! String || name is! String) {
+      throw const FormatException('Artiste Spotify invalide.');
+    }
+    return SpotifyArtist(
+      id: id,
+      name: name,
+      imageUrl: _firstImage(json['images']),
+    );
+  }
+}
+
 class SpotifyDevice {
   const SpotifyDevice({
     required this.id,
@@ -148,6 +243,8 @@ class SpotifyPlayback {
     required this.progressMs,
     required this.deviceName,
     required this.deviceId,
+    required this.shuffleEnabled,
+    required this.repeatState,
   });
 
   final bool isPlaying;
@@ -155,6 +252,8 @@ class SpotifyPlayback {
   final int progressMs;
   final String deviceName;
   final String? deviceId;
+  final bool shuffleEnabled;
+  final String repeatState;
 
   factory SpotifyPlayback.fromJson(Map<String, dynamic> json) {
     final item = json['item'];
@@ -169,15 +268,25 @@ class SpotifyPlayback {
       deviceId: device is Map && device['id'] is String
           ? device['id'] as String
           : null,
+      shuffleEnabled: json['shuffle_state'] == true,
+      repeatState: json['repeat_state'] is String
+          ? json['repeat_state'] as String
+          : 'off',
     );
   }
 }
 
 class SpotifyService {
-  SpotifyService._();
+  SpotifyService({
+    http.Client? httpClient,
+    SpotifyTokenStore? tokenStore,
+    SpotifyAuthenticator? authenticator,
+  }) : _httpClient = httpClient ?? http.Client(),
+       _tokenStore = tokenStore ?? const _SecureSpotifyTokenStore(),
+       _authenticator = authenticator ?? _authenticateWithBrowser;
 
   static const _requestTimeout = Duration(seconds: 20);
-  static final SpotifyService instance = SpotifyService._();
+  static final SpotifyService instance = SpotifyService();
   static final ValueNotifier<bool> connectionChanges = ValueNotifier(false);
 
   static const callbackScheme = 'spotiduck';
@@ -199,7 +308,10 @@ class SpotifyService {
   static const _accessTokenKey = 'spotify_access_token';
   static const _expiresAtKey = 'spotify_access_expires_at';
   static const _clientIdKey = 'spotify_client_id';
-  static const _storage = FlutterSecureStorage();
+
+  final http.Client _httpClient;
+  final SpotifyTokenStore _tokenStore;
+  final SpotifyAuthenticator _authenticator;
 
   Future<void> connect(String clientId) async {
     final normalizedClientId = clientId.trim();
@@ -224,7 +336,7 @@ class SpotifyService {
       'code_challenge': challenge,
     });
     final callback = Uri.parse(
-      await FlutterWebAuth2.authenticate(
+      await _authenticator(
         url: authorizationUri.toString(),
         callbackUrlScheme: callbackScheme,
       ),
@@ -257,15 +369,15 @@ class SpotifyService {
   }
 
   Future<void> disconnect() async {
-    await _storage.delete(key: _refreshTokenKey);
-    await _storage.delete(key: _accessTokenKey);
-    await _storage.delete(key: _expiresAtKey);
-    await _storage.delete(key: _clientIdKey);
+    await _tokenStore.delete(_refreshTokenKey);
+    await _tokenStore.delete(_accessTokenKey);
+    await _tokenStore.delete(_expiresAtKey);
+    await _tokenStore.delete(_clientIdKey);
     connectionChanges.value = false;
   }
 
   Future<bool> isConnected() async =>
-      (await _storage.read(key: _refreshTokenKey)) != null;
+      (await _tokenStore.read(_refreshTokenKey)) != null;
 
   Future<Map<String, dynamic>> getProfile() async {
     final response = await _request('GET', _apiUri('/v1/me'));
@@ -304,6 +416,45 @@ class SpotifyService {
         'uris': [trackUri],
       },
     );
+  }
+
+  Future<void> removeTrackFromPlaylist(
+    String playlistId,
+    String trackUri,
+  ) async {
+    _validateId(playlistId);
+    if (!trackUri.startsWith('spotify:track:')) {
+      throw const SpotifyException('URI de titre Spotify invalide.');
+    }
+    await _request(
+      'DELETE',
+      _apiUri('/v1/playlists/$playlistId/items'),
+      body: {
+        'items': [
+          {'uri': trackUri},
+        ],
+      },
+    );
+  }
+
+  Future<void> renamePlaylist(String playlistId, String name) async {
+    _validateId(playlistId);
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      throw const SpotifyException(
+        'Le nom de la playlist ne peut pas être vide.',
+      );
+    }
+    await _request(
+      'PUT',
+      _apiUri('/v1/playlists/$playlistId'),
+      body: {'name': normalizedName},
+    );
+  }
+
+  Future<void> unfollowPlaylist(String playlistId) async {
+    _validateId(playlistId);
+    await _request('DELETE', _apiUri('/v1/playlists/$playlistId/followers'));
   }
 
   Future<List<SpotifyTrack>> getPlaylistTracks(String playlistId) async {
@@ -349,14 +500,39 @@ class SpotifyService {
   }
 
   Future<List<SpotifyTrack>> searchTracks(String query) async {
+    final rows = await _searchItems(query, 'track');
+    return rows.map(SpotifyTrack.fromJson).toList(growable: false);
+  }
+
+  Future<List<SpotifyAlbum>> searchAlbums(String query) async {
+    final rows = await _searchItems(query, 'album');
+    return rows.map(SpotifyAlbum.fromJson).toList(growable: false);
+  }
+
+  Future<List<SpotifyArtist>> searchArtists(String query) async {
+    final rows = await _searchItems(query, 'artist');
+    return rows.map(SpotifyArtist.fromJson).toList(growable: false);
+  }
+
+  Future<List<SpotifyPlaylist>> searchPlaylists(String query) async {
+    final rows = await _searchItems(query, 'playlist');
+    return rows.map(SpotifyPlaylist.fromJson).toList(growable: false);
+  }
+
+  Future<List<Map<String, dynamic>>> _searchItems(
+    String query,
+    String type,
+  ) async {
     final normalized = query.trim();
     if (normalized.isEmpty) return const [];
     final response = await _request(
       'GET',
-      _apiUri('/v1/search', {'q': normalized, 'type': 'track', 'limit': '30'}),
+      _apiUri('/v1/search', {'q': normalized, 'type': type, 'limit': '30'}),
     );
-    final tracks = _decodeObject(response.body)['tracks'];
-    final rows = tracks is Map ? tracks['items'] : null;
+    final results = _decodeObject(
+      response.body,
+    )[type == 'track' ? 'tracks' : '${type}s'];
+    final rows = results is Map ? results['items'] : null;
     if (rows is! List) {
       throw const FormatException(
         'La réponse de recherche Spotify est invalide.',
@@ -364,7 +540,7 @@ class SpotifyService {
     }
     return rows
         .whereType<Map>()
-        .map((row) => SpotifyTrack.fromJson(Map<String, dynamic>.from(row)))
+        .map((row) => Map<String, dynamic>.from(row))
         .toList(growable: false);
   }
 
@@ -423,6 +599,39 @@ class SpotifyService {
       _apiUri('/v1/me/player/play'),
       body: {'context_uri': 'spotify:playlist:$playlistId'},
     );
+  }
+
+  Future<void> playAlbum(String albumId) async {
+    _validateId(albumId);
+    await _request(
+      'PUT',
+      _apiUri('/v1/me/player/play'),
+      body: {'context_uri': 'spotify:album:$albumId'},
+    );
+  }
+
+  Future<void> seekToPosition(int positionMs, {String? deviceId}) async {
+    if (positionMs < 0) {
+      throw const SpotifyException('Position de lecture invalide.');
+    }
+    final query = {'position_ms': '$positionMs'};
+    if (deviceId != null) query['device_id'] = deviceId;
+    await _request('PUT', _apiUri('/v1/me/player/seek', query));
+  }
+
+  Future<void> setShuffle(bool enabled, {String? deviceId}) async {
+    final query = {'state': '$enabled'};
+    if (deviceId != null) query['device_id'] = deviceId;
+    await _request('PUT', _apiUri('/v1/me/player/shuffle', query));
+  }
+
+  Future<void> setRepeatMode(String mode, {String? deviceId}) async {
+    if (!const {'off', 'context', 'track'}.contains(mode)) {
+      throw const SpotifyException('Mode de répétition Spotify invalide.');
+    }
+    final query = {'state': mode};
+    if (deviceId != null) query['device_id'] = deviceId;
+    await _request('PUT', _apiUri('/v1/me/player/repeat', query));
   }
 
   Future<void> pause({String? deviceId}) async {
@@ -487,16 +696,18 @@ class SpotifyService {
     final encodedBody = body == null ? null : jsonEncode(body);
     switch (method) {
       case 'GET':
-        return _withTimeout(http.get(uri, headers: headers));
+        return _withTimeout(_httpClient.get(uri, headers: headers));
       case 'POST':
         return _withTimeout(
-          http.post(uri, headers: headers, body: encodedBody),
+          _httpClient.post(uri, headers: headers, body: encodedBody),
         );
       case 'PUT':
-        return _withTimeout(http.put(uri, headers: headers, body: encodedBody));
+        return _withTimeout(
+          _httpClient.put(uri, headers: headers, body: encodedBody),
+        );
       case 'DELETE':
         return _withTimeout(
-          http.delete(uri, headers: headers, body: encodedBody),
+          _httpClient.delete(uri, headers: headers, body: encodedBody),
         );
       default:
         throw ArgumentError.value(method, 'method', 'Unsupported HTTP method');
@@ -504,9 +715,9 @@ class SpotifyService {
   }
 
   Future<String> _validAccessToken() async {
-    final token = await _storage.read(key: _accessTokenKey);
+    final token = await _tokenStore.read(_accessTokenKey);
     final expiresAt = int.tryParse(
-      (await _storage.read(key: _expiresAtKey)) ?? '',
+      (await _tokenStore.read(_expiresAtKey)) ?? '',
     );
     if (token != null &&
         expiresAt != null &&
@@ -517,13 +728,13 @@ class SpotifyService {
   }
 
   Future<String> _refreshAccessToken() async {
-    final refreshToken = await _storage.read(key: _refreshTokenKey);
-    final clientId = await _storage.read(key: _clientIdKey);
+    final refreshToken = await _tokenStore.read(_refreshTokenKey);
+    final clientId = await _tokenStore.read(_clientIdKey);
     if (refreshToken == null || clientId == null) {
       throw const SpotifyException('Reconnecte ton compte Spotify.');
     }
     final response = await _withTimeout(
-      http.post(
+      _httpClient.post(
         Uri.https('accounts.spotify.com', '/api/token'),
         headers: const {'Accept': 'application/json'},
         body: {
@@ -548,7 +759,7 @@ class SpotifyService {
     Map<String, String> parameters,
   ) async {
     final response = await _withTimeout(
-      http.post(
+      _httpClient.post(
         Uri.https('accounts.spotify.com', '/api/token'),
         headers: const {'Accept': 'application/json'},
         body: parameters,
@@ -592,10 +803,10 @@ class SpotifyService {
         .add(Duration(seconds: expiresIn.toInt()))
         .millisecondsSinceEpoch
         .toString();
-    await _storage.write(key: _accessTokenKey, value: accessToken);
-    await _storage.write(key: _refreshTokenKey, value: refreshToken);
-    await _storage.write(key: _expiresAtKey, value: expiresAt);
-    await _storage.write(key: _clientIdKey, value: clientId);
+    await _tokenStore.write(_accessTokenKey, accessToken);
+    await _tokenStore.write(_refreshTokenKey, refreshToken);
+    await _tokenStore.write(_expiresAtKey, expiresAt);
+    await _tokenStore.write(_clientIdKey, clientId);
   }
 
   Future<List<Map<String, dynamic>>> _getAllItems(String path) async {
@@ -686,6 +897,14 @@ class SpotifyService {
     }
   }
 }
+
+Future<String> _authenticateWithBrowser({
+  required String url,
+  required String callbackUrlScheme,
+}) => FlutterWebAuth2.authenticate(
+  url: url,
+  callbackUrlScheme: callbackUrlScheme,
+);
 
 int _integer(Object? value) => value is num ? value.toInt() : 0;
 
