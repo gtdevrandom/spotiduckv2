@@ -1,7 +1,7 @@
 name: spoti_duck
 description: "A modern Android music player with background playback."
 publish_to: "none"
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: ">=3.13.0 <4.0.0"

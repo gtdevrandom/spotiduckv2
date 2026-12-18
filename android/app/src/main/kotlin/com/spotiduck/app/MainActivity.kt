@@ -2,11 +2,13 @@ package com.spotiduck.app
 
 import android.app.Activity
 import android.Manifest
+import android.content.ContentUris
 import android.content.pm.PackageManager
 import com.ryanheise.audioservice.AudioServiceActivity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
@@ -16,6 +18,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingExportJson: String? = null
     private var pendingImportResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
+    private var pendingAudioPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -103,6 +106,49 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.spotiduck.app/media"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasAudioPermission" -> result.success(hasAudioPermission())
+                "requestAudioPermission" -> {
+                    if (hasAudioPermission()) {
+                        result.success(true)
+                    } else if (pendingAudioPermissionResult != null) {
+                        result.error(
+                            "permission_in_progress",
+                            "Audio library permission is already being requested",
+                            null
+                        )
+                    } else {
+                        pendingAudioPermissionResult = result
+                        requestPermissions(
+                            arrayOf(audioPermission()),
+                            AUDIO_PERMISSION_REQUEST_CODE
+                        )
+                    }
+                }
+                "queryAudio" -> queryAudio(result)
+                "loadArtwork" -> {
+                    val artworkUri = call.argument<String>("uri")
+                    if (artworkUri == null) {
+                        result.error("invalid_artwork_uri", "Missing artwork URI", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val input = contentResolver.openInputStream(Uri.parse(artworkUri))
+                            ?: throw IOException("Could not open album artwork")
+                        input.use { result.success(it.readBytes()) }
+                    } catch (error: IOException) {
+                        result.error("artwork_load_failed", error.message, null)
+                    } catch (error: SecurityException) {
+                        result.error("artwork_load_denied", error.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     @Deprecated("Deprecated in Android")
@@ -112,10 +158,101 @@ class MainActivity : AudioServiceActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != NOTIFICATION_REQUEST_CODE) return
-        val result = pendingNotificationResult ?: return
-        pendingNotificationResult = null
-        result.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        when (requestCode) {
+            NOTIFICATION_REQUEST_CODE -> {
+                val result = pendingNotificationResult ?: return
+                pendingNotificationResult = null
+                result.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            }
+            AUDIO_PERMISSION_REQUEST_CODE -> {
+                val result = pendingAudioPermissionResult ?: return
+                pendingAudioPermissionResult = null
+                result.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            }
+        }
+    }
+
+    private fun audioPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun hasAudioPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            checkSelfPermission(audioPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun queryAudio(result: MethodChannel.Result) {
+        if (!hasAudioPermission()) {
+            result.error(
+                "audio_permission_required",
+                "Grant access to audio files before scanning the device",
+                null
+            )
+            return
+        }
+
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DURATION
+        )
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > ?"
+
+        try {
+            val cursor = contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                arrayOf("10000"),
+                "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            ) ?: throw IOException("Android could not query local audio files")
+
+            val tracks = cursor.use { audioCursor ->
+                val idColumn = audioCursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleColumn = audioCursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistColumn = audioCursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val albumColumn = audioCursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                val albumIdColumn = audioCursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val durationColumn = audioCursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val items = mutableListOf<Map<String, Any?>>()
+
+                while (audioCursor.moveToNext()) {
+                    val id = audioCursor.getLong(idColumn)
+                    val albumId = audioCursor.getLong(albumIdColumn)
+                    val contentUri = ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id
+                    )
+                    val artworkUri = if (albumId > 0) {
+                        "content://media/external/audio/albumart/$albumId"
+                    } else {
+                        null
+                    }
+                    items.add(
+                        mapOf(
+                            "id" to id.toString(),
+                            "title" to audioCursor.getString(titleColumn),
+                            "artist" to audioCursor.getString(artistColumn),
+                            "album" to audioCursor.getString(albumColumn),
+                            "durationMs" to audioCursor.getLong(durationColumn),
+                            "uri" to contentUri.toString(),
+                            "artUri" to artworkUri
+                        )
+                    )
+                }
+                items
+            }
+            result.success(tracks)
+        } catch (error: SecurityException) {
+            result.error("audio_query_denied", error.message, null)
+        } catch (error: IOException) {
+            result.error("audio_query_failed", error.message, null)
+        }
     }
 
     @Deprecated("Deprecated in Android")
@@ -165,5 +302,6 @@ class MainActivity : AudioServiceActivity() {
         private const val EXPORT_REQUEST_CODE = 7402
         private const val NOTIFICATION_REQUEST_CODE = 7403
         private const val IMPORT_REQUEST_CODE = 7404
+        private const val AUDIO_PERMISSION_REQUEST_CODE = 7405
     }
 }

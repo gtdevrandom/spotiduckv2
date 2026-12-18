@@ -6,6 +6,8 @@ class Track {
     required this.album,
     required this.url,
     required this.artUrl,
+    this.isLocal = false,
+    this.durationMs,
   });
 
   final String id;
@@ -14,6 +16,8 @@ class Track {
   final String album;
   final String url;
   final String artUrl;
+  final bool isLocal;
+  final int? durationMs;
 }
 
 const demoCatalog = [

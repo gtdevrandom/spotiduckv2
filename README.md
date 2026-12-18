@@ -6,9 +6,9 @@
   </a>
 </p>
 
-SpotiDuck est un **prototype de lecteur Android** construit avec **Flutter**. Il propose une interface sombre OLED, un mini-lecteur persistant, un écran de lecture plein écran et la lecture en arrière-plan via Android MediaSession. Le catalogue livré est une démonstration statique, pas un moteur de recherche dans un service musical.
+SpotiDuck est un lecteur Android construit avec **Flutter**. Il analyse la bibliothèque audio locale de l'appareil, parcourt les morceaux et albums, et lit les fichiers sélectionnés en arrière-plan via Android MediaSession. Un petit catalogue public de démonstration reste disponible si l'appareil ne contient pas de musique.
 
-> L'application est indépendante des services commerciaux Spotify et utilise un catalogue de démonstration accessible publiquement. Les utilisateurs doivent respecter les droits et les conditions d'utilisation des contenus qu'ils ajoutent.
+> SpotiDuck ne se connecte pas aux API privées de Spotify et ne fournit aucun flux musical protégé. La recherche et la lecture portent sur les fichiers présents sur l'appareil et les exemples publics intégrés. N'ajoutez que des fichiers que vous êtes autorisé à écouter.
 
 ## Architecture choisie
 
@@ -18,6 +18,7 @@ SpotiDuck est un **prototype de lecteur Android** construit avec **Flutter**. Il
 - `material_ui` pour l'interface Material ;
 - `audio_service` pour la notification persistante, les boutons média, le verrouillage et les commandes Bluetooth/casque ;
 - Android `Media3`/AudioService avec `FOREGROUND_SERVICE_MEDIA_PLAYBACK` ;
+- Android `MediaStore` via un MethodChannel pour l'indexation des fichiers audio et pochettes locales ;
 - `shared_preferences` pour les paramètres et playlists locales ;
 - `path_provider` pour le cache hors-ligne ;
 - GitHub Actions pour les builds `.apk`.
@@ -45,6 +46,9 @@ Les captures de l'application seront ajoutées ici après un premier build Andro
 
 - Thème sombre OLED profond ;
 - Accueil, recherche, bibliothèque et paramètres ;
+- Analyse de la musique locale Android (permission demandée au scan) ;
+- Parcours des albums et artistes locaux, avec une file de lecture dédiée ;
+- Recherche dans les titres, artistes et albums locaux ;
 - Mini-lecteur persistant avec seekbar ;
 - Lecture plein écran ;
 - Piste suivante/précédente, reprise, pause et notification Android ;
@@ -59,6 +63,8 @@ Les captures de l'application seront ajoutées ici après un premier build Andro
 ## Permissions Android
 
 Le manifeste déclare `INTERNET`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS` et `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+
+Lors du premier lancement, ouvrez **Accueil > Analyser la musique de mon appareil** et autorisez l'accès aux fichiers audio. SpotiDuck indexe les morceaux via Android MediaStore et rechargera la bibliothèque aux lancements suivants tant que l'autorisation reste accordée.
 
 Pour améliorer la stabilité en arrière-plan :
 
@@ -92,10 +98,11 @@ Le workflow `.github/workflows/release.yml` :
 - fonctionne sur les pushes vers `main`, les tags `v*` et par exécution manuelle ;
 - installe JDK 17, Android SDK et Flutter ;
 - analyse le code et compile un APK de release ;
-- publie automatiquement une GitHub Release avec notes générées ;
-- téléverse l'APK comme artifact pour les lancements manuels.
+- à chaque push vers `main`, incrémente le numéro de patch après le dernier tag stable (`vX.Y.Z`) et publie une GitHub Release avec notes générées ;
+- utilise le numéro d'exécution GitHub comme `versionCode` Android ;
+- publie également une release quand un tag `v*` est poussé ; une exécution manuelle produit un artifact sans créer de release.
 
-Créer une release :
+Créer manuellement une release avec une version précise :
 
 ```bash
 git tag v1.0.0
