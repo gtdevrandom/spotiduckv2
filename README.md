@@ -71,10 +71,9 @@ Pour améliorer la stabilité en arrière-plan :
 
 ## Compiler localement
 
-Prérequis : Flutter 3.50+ (canal stable, Dart 3.13+), JDK 17 et Android SDK.
+Prérequis : Flutter 3.50.3 ou plus récent (Dart 3.13+), JDK 17 et Android SDK.
 
 ```bash
-flutter create --platforms=android --no-pub .
 flutter pub get
 flutter run
 flutter test

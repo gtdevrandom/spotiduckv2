@@ -1,12 +1,27 @@
+import com.android.build.api.dsl.ApplicationExtension
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-android {
+val keyPropertiesFile = rootProject.file("key.properties")
+val keyProperties = Properties()
+if (keyPropertiesFile.exists()) {
+    keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+}
+val flutterCompileSdk = flutter.compileSdkVersion
+val flutterNdkVersion = flutter.ndkVersion
+val flutterMinSdk = flutter.minSdkVersion
+val flutterTargetSdk = flutter.targetSdkVersion
+val flutterVersionCode = flutter.versionCode
+val flutterVersionName = flutter.versionName
+
+extensions.configure<ApplicationExtension> {
     namespace = "com.spotiduck.app"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    compileSdk = flutterCompileSdk
+    ndkVersion = flutterNdkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -15,16 +30,10 @@ android {
 
     defaultConfig {
         applicationId = "com.spotiduck.app"
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
-    }
-
-    val keyPropertiesFile = rootProject.file("key.properties")
-    val keyProperties = java.util.Properties()
-    if (keyPropertiesFile.exists()) {
-        keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+        minSdk = flutterMinSdk
+        targetSdk = flutterTargetSdk
+        versionCode = flutterVersionCode
+        versionName = flutterVersionName
     }
 
     signingConfigs {
