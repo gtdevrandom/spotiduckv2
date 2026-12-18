@@ -6,9 +6,9 @@
   </a>
 </p>
 
-SpotiDuck est un lecteur Android construit avec **Flutter**. Il analyse la bibliothèque audio locale de l'appareil, parcourt les morceaux et albums, et lit les fichiers sélectionnés en arrière-plan via Android MediaSession. Un petit catalogue public de démonstration reste disponible si l'appareil ne contient pas de musique.
+SpotiDuck est un lecteur Android construit avec **Flutter**. Il analyse la bibliothèque audio locale, lit les fichiers sélectionnés en arrière-plan et se connecte à Spotify via l’API officielle pour afficher le compte, les playlists, les titres aimés, l’historique et les résultats de recherche. Les titres Spotify peuvent être lancés et contrôlés sur un appareil Spotify Connect.
 
-> SpotiDuck ne se connecte pas aux API privées de Spotify et ne fournit aucun flux musical protégé. La recherche et la lecture portent sur les fichiers présents sur l'appareil et les exemples publics intégrés. N'ajoutez que des fichiers que vous êtes autorisé à écouter.
+> SpotiDuck ne peut pas reproduire l’ensemble du service Spotify. Il n’extrait, ne télécharge et ne diffuse pas l’audio protégé Spotify. La lecture Spotify est effectuée par Spotify sur un appareil Connect actif; le démarrage de lecture à distance requiert Spotify Premium. Les fichiers locaux restent lus directement par SpotiDuck.
 
 ## Architecture choisie
 
@@ -19,6 +19,8 @@ SpotiDuck est un lecteur Android construit avec **Flutter**. Il analyse la bibli
 - `audio_service` pour la notification persistante, les boutons média, le verrouillage et les commandes Bluetooth/casque ;
 - Android `Media3`/AudioService avec `FOREGROUND_SERVICE_MEDIA_PLAYBACK` ;
 - Android `MediaStore` via un MethodChannel pour l'indexation des fichiers audio et pochettes locales ;
+- OAuth Spotify avec PKCE, `flutter_web_auth_2` et jetons conservés dans le stockage sécurisé Android ;
+- API Spotify officielle pour les bibliothèques, les playlists, la recherche et les commandes Spotify Connect ;
 - `shared_preferences` pour les paramètres et playlists locales ;
 - `path_provider` pour le cache hors-ligne ;
 - GitHub Actions pour les builds `.apk`.
@@ -49,11 +51,15 @@ Les captures de l'application seront ajoutées ici après un premier build Andro
 - Analyse de la musique locale Android (permission demandée au scan) ;
 - Parcours des albums et artistes locaux, avec une file de lecture dédiée ;
 - Recherche dans les titres, artistes et albums locaux ;
+- Connexion Spotify, profil, affichage et création de playlists privées, et titres de playlists ;
+- Titres aimés, écoutes récentes et recherche dans le catalogue Spotify ;
+- Ajout/retrait des titres aimés et ajout de morceaux aux playlists Spotify ;
+- Commandes Spotify Connect (lecture d’un titre, pause/reprise, précédent/suivant et sélection d’un appareil) ;
 - Mini-lecteur persistant avec seekbar ;
 - Lecture plein écran ;
 - Piste suivante/précédente, reprise, pause et notification Android ;
 - Recherche avec historique récent ;
-- Téléchargement de pistes dans le stockage local ;
+- Téléchargement des sources locales compatibles (jamais des flux Spotify) ;
 - Création, renommage, suppression et réorganisation de playlists locales ;
 - Favoris, file d'attente, aléatoire et répétition ;
 - Export/import JSON de sauvegarde ;
@@ -63,6 +69,19 @@ Les captures de l'application seront ajoutées ici après un premier build Andro
 ## Permissions Android
 
 Le manifeste déclare `INTERNET`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS` et `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+
+## Connexion Spotify
+
+Chaque utilisateur fournit le **Client ID public** de sa propre application Spotify Developer; aucun Client Secret n’est intégré à l’application mobile.
+
+1. Crée une application sur [Spotify for Developers](https://developer.spotify.com/dashboard).
+2. Dans ses paramètres, ajoute exactement l’URI de redirection `spotiduck://callback`.
+3. Dans SpotiDuck, ouvre **Paramètres**, colle le Client ID et touche **Connecter Spotify**.
+4. Autorise l’accès demandé dans la page Spotify.
+
+Les jetons OAuth sont conservés dans le stockage sécurisé Android. Les autorisations demandées servent à lire le profil, les playlists, les titres aimés, l’historique et l’état Spotify Connect, à modifier les titres aimés et à gérer des playlists. Le démarrage de lecture via l’API exige un compte Spotify Premium et un appareil Connect disponible. L’accès développeur Spotify peut imposer des restrictions de test ou de compte.
+
+SpotiDuck ne remplace pas l’application Spotify : il ne lit pas les flux protégés ni ne télécharge de musique Spotify. Pour écouter, ouvre Spotify ou sélectionne un appareil Connect actif; les fonctions de contrôle à distance dépendent des appareils disponibles et des droits du compte. Les morceaux Spotify ne sont pas ajoutés aux playlists locales de SpotiDuck.
 
 Lors du premier lancement, ouvrez **Accueil > Analyser la musique de mon appareil** et autorisez l'accès aux fichiers audio. SpotiDuck indexe les morceaux via Android MediaStore et rechargera la bibliothèque aux lancements suivants tant que l'autorisation reste accordée.
 

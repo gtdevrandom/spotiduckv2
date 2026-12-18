@@ -7,6 +7,7 @@ import 'package:spoti_duck/app.dart';
 import 'package:spoti_duck/audio_handler.dart';
 import 'package:spoti_duck/catalog.dart';
 import 'package:spoti_duck/media_library.dart';
+import 'package:spoti_duck/spotify_service.dart';
 
 class _TestAudioHandler extends BaseAudioHandler {}
 
@@ -34,6 +35,18 @@ void main() {
 
     expect(find.text('Midnight Drive'), findsOneWidget);
     expect(find.text('Afterglow'), findsNothing);
+  });
+
+  testWidgets('Spotify account can be configured from settings', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const SpotiDuckApp());
+    await tester.tap(find.text('Paramètres'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Client ID Spotify'), findsOneWidget);
+    expect(find.text('Connecter Spotify'), findsOneWidget);
+    expect(find.textContaining('spotiduck://callback'), findsOneWidget);
   });
 
   test('device scan adds local audio items to the catalog', () async {
@@ -85,5 +98,42 @@ void main() {
     expect(await MediaLibrary.scanDevice(), isFalse);
     expect(queriedAudio, isFalse);
     expect(MediaLibrary.tracks.value.any((track) => track.isLocal), isFalse);
+  });
+
+  test('Spotify playlist item maps track metadata', () {
+    final track = SpotifyTrack.fromPlaylistItem({
+      'item': {
+        'id': 'track123',
+        'uri': 'spotify:track:track123',
+        'type': 'track',
+        'name': 'Song title',
+        'duration_ms': 198000,
+        'artists': [
+          {'name': 'Artist'},
+        ],
+        'album': {
+          'name': 'Album',
+          'images': [
+            {'url': 'https://images.example/cover.jpg'},
+          ],
+        },
+      },
+    });
+
+    expect(track, isNotNull);
+    expect(track!.name, 'Song title');
+    expect(track.artist, 'Artist');
+    expect(track.album, 'Album');
+    expect(track.durationMs, 198000);
+    expect(track.uri, 'spotify:track:track123');
+  });
+
+  test('Spotify playlist items omit episodes', () {
+    expect(
+      SpotifyTrack.fromPlaylistItem({
+        'item': {'id': 'episode123', 'type': 'episode'},
+      }),
+      isNull,
+    );
   });
 }

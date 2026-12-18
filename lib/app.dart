@@ -8,10 +8,12 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'audio_handler.dart';
 import 'catalog.dart';
 import 'media_library.dart';
+import 'spotify_service.dart';
 
 class SpotiDuckApp extends StatelessWidget {
   const SpotiDuckApp({super.key});
@@ -578,6 +580,7 @@ class _LibraryPageState extends State<_LibraryPage> {
             ],
           ),
           const SizedBox(height: 12),
+          const _SpotifyLibrarySection(),
           ValueListenableBuilder<List<Track>>(
             valueListenable: MediaLibrary.tracks,
             builder: (context, tracks, _) {
@@ -656,6 +659,976 @@ class _LibraryPageState extends State<_LibraryPage> {
       ),
     );
   }
+}
+
+class _SpotifyLibrarySection extends StatefulWidget {
+  const _SpotifyLibrarySection();
+
+  @override
+  State<_SpotifyLibrarySection> createState() => _SpotifyLibrarySectionState();
+}
+
+class _SpotifyLibrarySectionState extends State<_SpotifyLibrarySection> {
+  bool connected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SpotifyService.connectionChanges.addListener(_connectionChanged);
+    _restoreConnection();
+  }
+
+  @override
+  void dispose() {
+    SpotifyService.connectionChanges.removeListener(_connectionChanged);
+    super.dispose();
+  }
+
+  Future<void> _restoreConnection() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() => connected = prefs.getBool('spotify_connected') ?? false);
+    }
+  }
+
+  void _connectionChanged() {
+    if (mounted) {
+      setState(() => connected = SpotifyService.connectionChanges.value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.music_note, color: Color(0xFF1DB954)),
+        title: const Text('Spotify'),
+        subtitle: Text(
+          connected
+              ? 'Playlists, titres aimés, recherche et Spotify Connect'
+              : 'Connecte ton compte depuis Paramètres',
+        ),
+        trailing: Icon(connected ? Icons.chevron_right : Icons.link),
+        onTap: connected
+            ? () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const _SpotifyHomePage(),
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+class _SpotifyHomePage extends StatefulWidget {
+  const _SpotifyHomePage();
+
+  @override
+  State<_SpotifyHomePage> createState() => _SpotifyHomePageState();
+}
+
+class _SpotifyHomePageState extends State<_SpotifyHomePage> {
+  String? profileName;
+  String? profileError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final profile = await SpotifyService.instance.getProfile();
+      if (mounted) {
+        setState(() {
+          profileName = profile['display_name'] is String
+              ? profile['display_name'] as String
+              : null;
+          profileError = null;
+        });
+      }
+    } on SpotifyException catch (error) {
+      if (mounted) setState(() => profileError = error.message);
+    } on SocketException catch (error) {
+      if (mounted) setState(() => profileError = error.message);
+    } on http.ClientException catch (error) {
+      if (mounted) setState(() => profileError = error.message);
+    } on FormatException catch (error) {
+      if (mounted) setState(() => profileError = error.message);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => profileError = error.message ?? 'Erreur de stockage sécurisé',
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            profileName == null ? 'Spotify' : 'Spotify · $profileName',
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Actualiser le profil',
+              onPressed: _loadProfile,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+          bottom: const TabBar(
+            isScrollable: true,
+            tabs: [
+              Tab(text: 'Playlists'),
+              Tab(text: 'Titres aimés'),
+              Tab(text: 'Récents'),
+              Tab(text: 'Recherche'),
+            ],
+          ),
+        ),
+        body: Column(
+          children: [
+            if (profileError != null)
+              ListTile(
+                leading: const Icon(Icons.error_outline),
+                title: Text(profileError!),
+                trailing: IconButton(
+                  onPressed: _loadProfile,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ),
+            const _SpotifyPlaybackBar(),
+            const Expanded(
+              child: TabBarView(
+                children: [
+                  _SpotifyPlaylistsTab(),
+                  _SpotifyTracksTab(saved: true),
+                  _SpotifyTracksTab(saved: false),
+                  _SpotifySearchTab(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SpotifyPlaylistsTab extends StatefulWidget {
+  const _SpotifyPlaylistsTab();
+
+  @override
+  State<_SpotifyPlaylistsTab> createState() => _SpotifyPlaylistsTabState();
+}
+
+class _SpotifyPlaylistsTabState extends State<_SpotifyPlaylistsTab> {
+  late Future<List<SpotifyPlaylist>> playlists;
+
+  @override
+  void initState() {
+    super.initState();
+    playlists = SpotifyService.instance.getPlaylists();
+  }
+
+  void _refresh() {
+    setState(() => playlists = SpotifyService.instance.getPlaylists());
+  }
+
+  Future<void> _createPlaylist() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Nouvelle playlist Spotify'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Nom'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Créer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || name == null || name.trim().isEmpty) return;
+    try {
+      await SpotifyService.instance.createPlaylist(name);
+      if (!mounted) return;
+      _refresh();
+    } on SpotifyException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on SocketException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on http.ClientException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible de créer la playlist Spotify.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<SpotifyPlaylist>>(
+      future: playlists,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _SpotifyLoadError(error: snapshot.error!, onRetry: _refresh);
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.data!.isEmpty) {
+          return const Center(child: Text('Aucune playlist Spotify.'));
+        }
+        return ListView.builder(
+          itemCount: snapshot.data!.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return ListTile(
+                title: const Text('Tes playlists Spotify'),
+                trailing: IconButton(
+                  tooltip: 'Créer une playlist',
+                  onPressed: _createPlaylist,
+                  icon: const Icon(Icons.add),
+                ),
+              );
+            }
+            final playlist = snapshot.data![index - 1];
+            return ListTile(
+              leading: _SpotifyArtwork(url: playlist.imageUrl, size: 52),
+              title: Text(playlist.name, maxLines: 1),
+              subtitle: Text(
+                '${playlist.trackCount} titres'
+                '${playlist.owner.isEmpty ? '' : ' · ${playlist.owner}'}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => _SpotifyPlaylistPage(playlist: playlist),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _SpotifyPlaylistPage extends StatefulWidget {
+  const _SpotifyPlaylistPage({required this.playlist});
+
+  final SpotifyPlaylist playlist;
+
+  @override
+  State<_SpotifyPlaylistPage> createState() => _SpotifyPlaylistPageState();
+}
+
+class _SpotifyPlaylistPageState extends State<_SpotifyPlaylistPage> {
+  late Future<List<SpotifyTrack>> tracks;
+
+  @override
+  void initState() {
+    super.initState();
+    tracks = SpotifyService.instance.getPlaylistTracks(widget.playlist.id);
+  }
+
+  void _refresh() {
+    setState(() {
+      tracks = SpotifyService.instance.getPlaylistTracks(widget.playlist.id);
+    });
+  }
+
+  Future<void> _playPlaylist() async {
+    try {
+      await SpotifyService.instance.playPlaylist(widget.playlist.id);
+    } on SpotifyException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on SocketException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on http.ClientException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible de lancer la playlist Spotify.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.playlist.name),
+        actions: [
+          IconButton(
+            tooltip: 'Lire sur Spotify Connect',
+            onPressed: _playPlaylist,
+            icon: const Icon(Icons.play_arrow),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<SpotifyTrack>>(
+        future: tracks,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _SpotifyLoadError(error: snapshot.error!, onRetry: _refresh);
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.data!.isEmpty) {
+            return const Center(
+              child: Text('Cette playlist ne contient aucun titre.'),
+            );
+          }
+          return ListView.builder(
+            itemCount: snapshot.data!.length,
+            itemBuilder: (context, index) =>
+                _SpotifyTrackRow(track: snapshot.data![index]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SpotifyTracksTab extends StatefulWidget {
+  const _SpotifyTracksTab({required this.saved});
+
+  final bool saved;
+
+  @override
+  State<_SpotifyTracksTab> createState() => _SpotifyTracksTabState();
+}
+
+class _SpotifyTracksTabState extends State<_SpotifyTracksTab> {
+  late Future<List<SpotifyTrack>> tracks;
+
+  Future<List<SpotifyTrack>> _load() => widget.saved
+      ? SpotifyService.instance.getSavedTracks()
+      : SpotifyService.instance.getRecentlyPlayed();
+
+  @override
+  void initState() {
+    super.initState();
+    tracks = _load();
+  }
+
+  void _refresh() => setState(() => tracks = _load());
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<SpotifyTrack>>(
+    future: tracks,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return _SpotifyLoadError(error: snapshot.error!, onRetry: _refresh);
+      }
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.data!.isEmpty) {
+        return Center(
+          child: Text(
+            widget.saved ? 'Aucun titre aimé.' : 'Aucune écoute récente.',
+          ),
+        );
+      }
+      return _SpotifyTrackResults(
+        tracks: snapshot.data!,
+        isSaved: widget.saved,
+        onTrackUnsaved: widget.saved ? _refresh : null,
+      );
+    },
+  );
+}
+
+class _SpotifySearchTab extends StatefulWidget {
+  const _SpotifySearchTab();
+
+  @override
+  State<_SpotifySearchTab> createState() => _SpotifySearchTabState();
+}
+
+class _SpotifySearchTabState extends State<_SpotifySearchTab> {
+  Future<List<SpotifyTrack>>? results;
+  String query = '';
+
+  void _search(String query) {
+    if (query.trim().isEmpty) return;
+    setState(() {
+      this.query = query;
+      results = SpotifyService.instance.searchTracks(query);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            textInputAction: TextInputAction.search,
+            onSubmitted: _search,
+            decoration: const InputDecoration(
+              hintText: 'Rechercher des titres Spotify',
+              prefixIcon: Icon(Icons.search),
+              filled: true,
+            ),
+          ),
+        ),
+        Expanded(
+          child: results == null
+              ? const Center(
+                  child: Text('Saisis un titre, un artiste ou un album.'),
+                )
+              : FutureBuilder<List<SpotifyTrack>>(
+                  future: results,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return _SpotifyLoadError(
+                        error: snapshot.error!,
+                        onRetry: () => _search(query),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snapshot.data!.isEmpty) {
+                      return const Center(child: Text('Aucun résultat.'));
+                    }
+                    return _SpotifyTrackResults(tracks: snapshot.data!);
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SpotifyTrackResults extends StatelessWidget {
+  const _SpotifyTrackResults({
+    required this.tracks,
+    this.isSaved = false,
+    this.onTrackUnsaved,
+  });
+
+  final List<SpotifyTrack> tracks;
+  final bool isSaved;
+  final VoidCallback? onTrackUnsaved;
+
+  @override
+  Widget build(BuildContext context) => ListView.builder(
+    itemCount: tracks.length,
+    itemBuilder: (context, index) => _SpotifyTrackRow(
+      track: tracks[index],
+      isSaved: isSaved,
+      onTrackUnsaved: onTrackUnsaved,
+    ),
+  );
+}
+
+class _SpotifyTrackRow extends StatefulWidget {
+  const _SpotifyTrackRow({
+    required this.track,
+    this.isSaved = false,
+    this.onTrackUnsaved,
+  });
+
+  final SpotifyTrack track;
+  final bool isSaved;
+  final VoidCallback? onTrackUnsaved;
+
+  @override
+  State<_SpotifyTrackRow> createState() => _SpotifyTrackRowState();
+}
+
+class _SpotifyTrackRowState extends State<_SpotifyTrackRow> {
+  late bool isSaved = widget.isSaved;
+
+  Future<void> _play(BuildContext context) async {
+    try {
+      await SpotifyService.instance.playTrack(widget.track.uri);
+    } on SpotifyException catch (error) {
+      if (!context.mounted) return;
+      _showSpotifyError(context, error.message);
+    } on SocketException catch (error) {
+      if (!context.mounted) return;
+      _showSpotifyError(context, error.message);
+    } on http.ClientException catch (error) {
+      if (!context.mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!context.mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible de contrôler Spotify.',
+      );
+    }
+  }
+
+  Future<void> _open(BuildContext context) async {
+    final uri = Uri.https('open.spotify.com', '/track/${widget.track.id}');
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!context.mounted) return;
+      if (!launched) {
+        _showSpotifyError(
+          context,
+          'Impossible d’ouvrir le titre dans Spotify.',
+        );
+      }
+    } on PlatformException catch (error) {
+      if (!context.mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible d’ouvrir Spotify.',
+      );
+    }
+  }
+
+  Future<void> _toggleSaved() async {
+    final nextState = !isSaved;
+    try {
+      await SpotifyService.instance.setTrackSaved(
+        widget.track.id,
+        saved: nextState,
+      );
+      if (!mounted) return;
+      setState(() => isSaved = nextState);
+      if (!nextState) widget.onTrackUnsaved?.call();
+    } on SpotifyException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on SocketException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on http.ClientException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible de modifier les titres aimés.',
+      );
+    }
+  }
+
+  Future<void> _addToPlaylist() async {
+    try {
+      final playlists = await SpotifyService.instance.getPlaylists();
+      if (!mounted) return;
+      if (playlists.isEmpty) {
+        _showSpotifyError(
+          context,
+          'Crée une playlist Spotify avant d’y ajouter un titre.',
+        );
+        return;
+      }
+      final playlist = await showModalBottomSheet<SpotifyPlaylist>(
+        context: context,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Ajouter à une playlist')),
+              ...playlists.map(
+                (playlist) => ListTile(
+                  leading: _SpotifyArtwork(url: playlist.imageUrl, size: 40),
+                  title: Text(playlist.name),
+                  onTap: () => Navigator.pop(context, playlist),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (playlist == null) return;
+      await SpotifyService.instance.addTrackToPlaylist(
+        playlist.id,
+        widget.track.uri,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Ajouté à « ${playlist.name} »')));
+    } on SpotifyException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on SocketException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on http.ClientException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible d’ajouter le titre.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: _SpotifyArtwork(url: widget.track.imageUrl, size: 48),
+    title: Text(
+      widget.track.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    subtitle: Text(
+      '${widget.track.artist}${widget.track.album.isEmpty ? '' : ' · ${widget.track.album}'}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: 'Lire sur Spotify Connect',
+          onPressed: () => _play(context),
+          icon: const Icon(Icons.play_arrow),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'Options du titre Spotify',
+          onSelected: (action) {
+            if (action == 'save') _toggleSaved();
+            if (action == 'playlist') _addToPlaylist();
+            if (action == 'open') _open(context);
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              value: 'save',
+              child: Text(
+                isSaved
+                    ? 'Retirer des titres aimés'
+                    : 'Ajouter aux titres aimés',
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'playlist',
+              child: Text('Ajouter à une playlist'),
+            ),
+            const PopupMenuItem(
+              value: 'open',
+              child: Text('Ouvrir dans Spotify'),
+            ),
+          ],
+          icon: const Icon(Icons.more_vert),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SpotifyPlaybackBar extends StatefulWidget {
+  const _SpotifyPlaybackBar();
+
+  @override
+  State<_SpotifyPlaybackBar> createState() => _SpotifyPlaybackBarState();
+}
+
+class _SpotifyPlaybackBarState extends State<_SpotifyPlaybackBar> {
+  late Future<SpotifyPlayback?> playback;
+
+  @override
+  void initState() {
+    super.initState();
+    playback = SpotifyService.instance.getPlayback();
+  }
+
+  void _refresh() {
+    setState(() => playback = SpotifyService.instance.getPlayback());
+  }
+
+  Future<void> _selectDevice() async {
+    try {
+      final devices = await SpotifyService.instance.getDevices();
+      if (!mounted) return;
+      if (devices.isEmpty) {
+        _showSpotifyError(
+          context,
+          'Aucun appareil Spotify Connect disponible.',
+        );
+        return;
+      }
+      final device = await showModalBottomSheet<SpotifyDevice>(
+        context: context,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Choisir un appareil Spotify')),
+              ...devices.map(
+                (device) => ListTile(
+                  leading: Icon(
+                    device.isActive ? Icons.volume_up : Icons.speaker,
+                  ),
+                  title: Text(device.name),
+                  subtitle: Text(device.type),
+                  onTap: () => Navigator.pop(context, device),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (device == null) return;
+      await SpotifyService.instance.transferPlayback(device.id);
+      if (!mounted) return;
+      _refresh();
+    } on SpotifyException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on SocketException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on http.ClientException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible de choisir l’appareil.',
+      );
+    }
+  }
+
+  Future<void> _command(
+    Future<void> Function(SpotifyPlayback?) command,
+    SpotifyPlayback? current,
+  ) async {
+    try {
+      await command(current);
+      if (!mounted) return;
+      _refresh();
+    } on SpotifyException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on SocketException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on http.ClientException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible de contrôler Spotify.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<SpotifyPlayback?>(
+    future: playback,
+    builder: (context, snapshot) {
+      final current = snapshot.data;
+      if (snapshot.hasError) {
+        return ListTile(
+          leading: const Icon(Icons.speaker),
+          title: const Text('Spotify Connect'),
+          subtitle: Text(snapshot.error.toString()),
+          trailing: IconButton(
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        );
+      }
+      if (current == null && snapshot.connectionState != ConnectionState.done) {
+        return const LinearProgressIndicator(minHeight: 2);
+      }
+      if (current == null) {
+        return ListTile(
+          leading: const Icon(Icons.speaker),
+          title: const Text('Spotify Connect'),
+          subtitle: const Text('Ouvre Spotify sur un appareil pour commencer.'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Choisir un appareil',
+                onPressed: _selectDevice,
+                icon: const Icon(Icons.devices),
+              ),
+              IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh)),
+            ],
+          ),
+        );
+      }
+      return Card(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      current.track?.name ?? 'Spotify Connect',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      current.track == null
+                          ? current.deviceName
+                          : '${current.track!.artist} · ${current.deviceName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Titre précédent',
+                onPressed: () => _command(
+                  (state) => SpotifyService.instance.skipPrevious(),
+                  current,
+                ),
+                icon: const Icon(Icons.skip_previous),
+              ),
+              IconButton(
+                tooltip: current.isPlaying
+                    ? 'Pause Spotify'
+                    : 'Reprendre Spotify',
+                onPressed: () => _command(
+                  (state) => state?.isPlaying == true
+                      ? SpotifyService.instance.pause()
+                      : SpotifyService.instance.resume(),
+                  current,
+                ),
+                icon: Icon(current.isPlaying ? Icons.pause : Icons.play_arrow),
+              ),
+              IconButton(
+                tooltip: 'Titre suivant',
+                onPressed: () => _command(
+                  (state) => SpotifyService.instance.skipNext(),
+                  current,
+                ),
+                icon: const Icon(Icons.skip_next),
+              ),
+              IconButton(
+                tooltip: 'Actualiser',
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh),
+              ),
+              IconButton(
+                tooltip: 'Choisir un appareil',
+                onPressed: _selectDevice,
+                icon: const Icon(Icons.devices),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _SpotifyArtwork extends StatelessWidget {
+  const _SpotifyArtwork({required this.url, required this.size});
+
+  final String url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: url.isEmpty
+        ? Container(
+            width: size,
+            height: size,
+            color: const Color(0xFF26262B),
+            child: const Icon(Icons.music_note),
+          )
+        : Image.network(
+            url,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => Container(
+              width: size,
+              height: size,
+              color: const Color(0xFF26262B),
+              child: const Icon(Icons.music_note),
+            ),
+          ),
+  );
+}
+
+class _SpotifyLoadError extends StatelessWidget {
+  const _SpotifyLoadError({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline),
+          const SizedBox(height: 8),
+          Text(error.toString(), textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Réessayer'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+void _showSpotifyError(BuildContext context, String message) {
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
 
 class _PlaylistPage extends StatefulWidget {
@@ -790,9 +1763,12 @@ class _SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<_SettingsPage> {
   static const _platform = MethodChannel('com.spotiduck.app/settings');
+  final TextEditingController _spotifyClientId = TextEditingController();
   double quality = 2;
   double crossfade = 0;
   int sleepMinutes = 0;
+  bool spotifyConnected = false;
+  bool spotifyConnecting = false;
 
   @override
   void initState() {
@@ -803,8 +1779,92 @@ class _SettingsPageState extends State<_SettingsPage> {
         quality = prefs.getDouble('audio_quality') ?? 2;
         crossfade = prefs.getDouble('crossfade_seconds') ?? 0;
         sleepMinutes = prefs.getInt('sleep_minutes') ?? 0;
+        _spotifyClientId.text = prefs.getString('spotify_client_id') ?? '';
+        spotifyConnected = prefs.getBool('spotify_connected') ?? false;
       });
     });
+  }
+
+  @override
+  void dispose() {
+    _spotifyClientId.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connectSpotify() async {
+    final clientId = _spotifyClientId.text.trim();
+    if (clientId.isEmpty) {
+      _showSpotifyError(
+        context,
+        'Saisis le Client ID de ton application Spotify.',
+      );
+      return;
+    }
+    setState(() => spotifyConnecting = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('spotify_client_id', clientId)) {
+        throw StateError('Le Client ID Spotify n’a pas pu être enregistré.');
+      }
+      await SpotifyService.instance.connect(clientId);
+      if (!await prefs.setBool('spotify_connected', true)) {
+        throw StateError('La connexion Spotify n’a pas pu être enregistrée.');
+      }
+      if (mounted) {
+        setState(() {
+          spotifyConnected = true;
+          spotifyConnecting = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Compte Spotify connecté')),
+        );
+      }
+    } on SpotifyException catch (error) {
+      _finishSpotifyConnection(error.message);
+    } on SocketException catch (error) {
+      _finishSpotifyConnection(error.message);
+    } on http.ClientException catch (error) {
+      _finishSpotifyConnection(error.message);
+    } on FormatException catch (error) {
+      _finishSpotifyConnection(error.message);
+    } on StateError catch (error) {
+      _finishSpotifyConnection(error.message);
+    } on PlatformException catch (error) {
+      _finishSpotifyConnection(
+        error.message ?? 'Échec de la connexion Spotify',
+      );
+    }
+  }
+
+  void _finishSpotifyConnection(String? error) {
+    if (!mounted) return;
+    setState(() => spotifyConnecting = false);
+    if (error != null) _showSpotifyError(context, error);
+  }
+
+  Future<void> _disconnectSpotify() async {
+    try {
+      await SpotifyService.instance.disconnect();
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setBool('spotify_connected', false)) {
+        throw StateError('La déconnexion Spotify n’a pas pu être enregistrée.');
+      }
+      if (mounted) {
+        setState(() => spotifyConnected = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Compte Spotify déconnecté')),
+        );
+      }
+    } on StateError catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(context, error.message);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showSpotifyError(
+        context,
+        error.message ?? 'Impossible de supprimer la session Spotify.',
+      );
+    }
   }
 
   Future<void> _saveAudioSetting(String key, num value) async {
@@ -909,6 +1969,71 @@ class _SettingsPageState extends State<_SettingsPage> {
               child: const Text('Ouvrir'),
             ),
           ),
+          const Divider(),
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.music_note, color: Color(0xFF1DB954)),
+            title: Text('Compte Spotify'),
+            subtitle: Text(
+              'Playlists, titres aimés, historique, recherche et Spotify Connect.',
+            ),
+          ),
+          TextField(
+            controller: _spotifyClientId,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(
+              labelText: 'Client ID Spotify',
+              hintText: 'À créer dans developer.spotify.com',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'URI de redirection à enregistrer : spotiduck://callback',
+            style: TextStyle(fontSize: 12),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'La lecture Spotify passe par Spotify Connect et nécessite '
+              'Spotify Premium; SpotiDuck ne télécharge pas les titres.',
+              style: TextStyle(fontSize: 12),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: spotifyConnecting ? null : _connectSpotify,
+                  icon: spotifyConnecting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.link),
+                  label: Text(
+                    spotifyConnecting
+                        ? 'Connexion…'
+                        : spotifyConnected
+                        ? 'Reconnecter Spotify'
+                        : 'Connecter Spotify',
+                  ),
+                ),
+              ),
+              if (spotifyConnected) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Déconnecter Spotify',
+                  onPressed: _disconnectSpotify,
+                  icon: const Icon(Icons.link_off),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
           ListTile(
             leading: const Icon(Icons.backup),
             title: const Text('Exporter les playlists'),
