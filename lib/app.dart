@@ -130,6 +130,14 @@ class _HomePageState extends State<_HomePage> {
           ),
         );
       }
+    } on MissingPluginException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Indexation audio Android indisponible : $error'),
+          ),
+        );
+      }
     }
   }
 
@@ -176,63 +184,71 @@ class _HomePageState extends State<_HomePage> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            'Bonjour',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<List<Track>>(
-            valueListenable: MediaLibrary.tracks,
-            builder: (context, tracks, _) {
-              final localCount = tracks.where((track) => track.isLocal).length;
-              return FilledButton.tonal(
-                onPressed: scanning ? null : _scanDevice,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (scanning)
-                      const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else
-                      const Icon(Icons.library_music),
-                    const SizedBox(width: 8),
-                    Text(
-                      scanning
-                          ? 'Analyse en cours…'
-                          : localCount == 0
-                          ? 'Analyser la musique de mon appareil'
-                          : 'Actualiser ma musique · $localCount',
-                    ),
-                  ],
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.all(16),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                const Text(
+                  'Bonjour',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                 ),
-              );
-            },
+                const SizedBox(height: 8),
+                ValueListenableBuilder<List<Track>>(
+                  valueListenable: MediaLibrary.tracks,
+                  builder: (context, tracks, _) {
+                    final localCount = tracks
+                        .where((track) => track.isLocal)
+                        .length;
+                    return FilledButton.tonal(
+                      onPressed: scanning ? null : _scanDevice,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (scanning)
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          else
+                            const Icon(Icons.library_music),
+                          const SizedBox(width: 8),
+                          Text(
+                            scanning
+                                ? 'Analyse en cours…'
+                                : localCount == 0
+                                ? 'Analyser la musique de mon appareil'
+                                : 'Actualiser ma musique · $localCount',
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'À écouter',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: ['Tout', 'Titres', 'Albums', 'Artistes']
+                      .map(
+                        (filter) => ChoiceChip(
+                          label: Text(filter),
+                          selected: selectedFilter == filter,
+                          onSelected: (_) =>
+                              setState(() => selectedFilter = filter),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ]),
+            ),
           ),
-          const SizedBox(height: 18),
-          const Text(
-            'À écouter',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: ['Tout', 'Titres', 'Albums', 'Artistes']
-                .map(
-                  (filter) => ChoiceChip(
-                    label: Text(filter),
-                    selected: selectedFilter == filter,
-                    onSelected: (_) => setState(() => selectedFilter = filter),
-                  ),
-                )
-                .toList(),
-          ),
-          const SizedBox(height: 12),
           ValueListenableBuilder<List<Track>>(
             valueListenable: MediaLibrary.tracks,
             builder: (context, tracks, _) {
@@ -243,38 +259,41 @@ class _HomePageState extends State<_HomePage> {
                   final key = groupByArtist ? track.artist : track.album;
                   groups.putIfAbsent(key, () => []).add(track);
                 }
-                return Column(
-                  children: groups.entries
-                      .map(
-                        (entry) => ListTile(
-                          leading: Icon(
-                            groupByArtist
-                                ? Icons.person_outline
-                                : Icons.album_outlined,
-                          ),
-                          title: Text(entry.key),
-                          subtitle: Text('${entry.value.length} titres'),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => _TrackCollectionPage(
-                                title: entry.key,
-                                tracks: entry.value,
-                              ),
-                            ),
+                final entries = groups.entries.toList(growable: false);
+                return SliverList(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final entry = entries[index];
+                    return ListTile(
+                      leading: Icon(
+                        groupByArtist
+                            ? Icons.person_outline
+                            : Icons.album_outlined,
+                      ),
+                      title: Text(entry.key),
+                      subtitle: Text('${entry.value.length} titres'),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => _TrackCollectionPage(
+                            title: entry.key,
+                            tracks: entry.value,
                           ),
                         ),
-                      )
-                      .toList(),
+                      ),
+                    );
+                  }, childCount: entries.length),
                 );
               }
-              final visibleTracks = selectedFilter == 'Titres'
-                  ? tracks.where((track) => track.isLocal)
-                  : tracks;
-              return Column(
-                children: visibleTracks
-                    .map((track) => TrackTile(track: track))
-                    .toList(),
+              final visibleTracks =
+                  (selectedFilter == 'Titres'
+                          ? tracks.where((track) => track.isLocal)
+                          : tracks)
+                      .toList(growable: false);
+              return SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => TrackTile(track: visibleTracks[index]),
+                  childCount: visibleTracks.length,
+                ),
               );
             },
           ),
@@ -322,48 +341,59 @@ class _SearchPageState extends State<_SearchPage> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            onChanged: (value) => setState(() => query = value),
-            onSubmitted: _submit,
-            decoration: const InputDecoration(
-              hintText: 'Titres, artistes, albums',
-              prefixIcon: Icon(Icons.search),
-              filled: true,
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (query.isEmpty && history.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: history
-                    .map(
-                      (term) => ActionChip(
-                        label: Text(term),
-                        onPressed: () => setState(() => query = term),
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.all(16),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  TextField(
+                    onChanged: (value) => setState(() => query = value),
+                    onSubmitted: _submit,
+                    decoration: const InputDecoration(
+                      hintText: 'Titres, artistes, albums',
+                      prefixIcon: Icon(Icons.search),
+                      filled: true,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (query.isEmpty && history.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: history
+                            .map(
+                              (term) => ActionChip(
+                                label: Text(term),
+                                onPressed: () => setState(() => query = term),
+                              ),
+                            )
+                            .toList(),
                       ),
-                    )
-                    .toList(),
+                    ),
+                ],
               ),
             ),
+          ),
           ValueListenableBuilder<List<Track>>(
             valueListenable: MediaLibrary.tracks,
             builder: (context, tracks, _) {
               final normalizedQuery = query.toLowerCase();
-              final results = tracks.where(
-                (track) => '${track.title} ${track.artist} ${track.album}'
-                    .toLowerCase()
-                    .contains(normalizedQuery),
-              );
-              return Column(
-                children: results
-                    .map((track) => TrackTile(track: track))
-                    .toList(),
+              final results = tracks
+                  .where(
+                    (track) => '${track.title} ${track.artist} ${track.album}'
+                        .toLowerCase()
+                        .contains(normalizedQuery),
+                  )
+                  .toList(growable: false);
+              return SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => TrackTile(track: results[index]),
+                  childCount: results.length,
+                ),
               );
             },
           ),
@@ -371,6 +401,57 @@ class _SearchPageState extends State<_SearchPage> {
       ),
     );
   }
+}
+
+class _TextEntryDialog extends StatefulWidget {
+  const _TextEntryDialog({
+    required this.title,
+    required this.actionLabel,
+    this.initialValue = '',
+    this.fieldLabel,
+  });
+
+  final String title;
+  final String actionLabel;
+  final String initialValue;
+  final String? fieldLabel;
+
+  @override
+  State<_TextEntryDialog> createState() => _TextEntryDialogState();
+}
+
+class _TextEntryDialogState extends State<_TextEntryDialog> {
+  late final TextEditingController controller = TextEditingController(
+    text: widget.initialValue,
+  );
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: controller,
+      autofocus: true,
+      decoration: widget.fieldLabel == null
+          ? null
+          : InputDecoration(labelText: widget.fieldLabel),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, controller.text.trim()),
+        child: Text(widget.actionLabel),
+      ),
+    ],
+  );
 }
 
 class _LibraryPage extends StatefulWidget {
@@ -449,25 +530,13 @@ class _LibraryPageState extends State<_LibraryPage> {
   }
 
   Future<void> _createPlaylist() async {
-    final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Nouvelle playlist'),
-        content: TextField(controller: controller, autofocus: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Créer'),
-          ),
-        ],
+      builder: (context) => const _TextEntryDialog(
+        title: 'Nouvelle playlist',
+        actionLabel: 'Créer',
       ),
     );
-    controller.dispose();
     if (!mounted) return;
     if (name == null || name.trim().isEmpty) return;
     final normalized = name.trim();
@@ -499,25 +568,14 @@ class _LibraryPageState extends State<_LibraryPage> {
   }
 
   Future<void> renamePlaylist(String name) async {
-    final controller = TextEditingController(text: name);
     final nextName = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Renommer la playlist'),
-        content: TextField(controller: controller, autofocus: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Renommer'),
-          ),
-        ],
+      builder: (context) => _TextEntryDialog(
+        title: 'Renommer la playlist',
+        actionLabel: 'Renommer',
+        initialValue: name,
       ),
     );
-    controller.dispose();
     if (!mounted ||
         nextName == null ||
         nextName.isEmpty ||
@@ -562,25 +620,44 @@ class _LibraryPageState extends State<_LibraryPage> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Bibliothèque',
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.all(16),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Bibliothèque',
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _createPlaylist,
+                      icon: const Icon(Icons.add),
+                    ),
+                  ],
                 ),
-              ),
-              IconButton(
-                onPressed: _createPlaylist,
-                icon: const Icon(Icons.add),
-              ),
-            ],
+                const SizedBox(height: 12),
+                const _SpotifyLibrarySection(),
+                ListTile(
+                  leading: const Icon(Icons.favorite),
+                  title: const Text('Favoris'),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const _FavoritesPage(),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
           ),
-          const SizedBox(height: 12),
-          const _SpotifyLibrarySection(),
           ValueListenableBuilder<List<Track>>(
             valueListenable: MediaLibrary.tracks,
             builder: (context, tracks, _) {
@@ -590,12 +667,13 @@ class _LibraryPageState extends State<_LibraryPage> {
                   albums.putIfAbsent(track.album, () => []).add(track);
                 }
               }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (albums.isNotEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
+              final entries = albums.entries.toList(growable: false);
+              if (entries.isEmpty) return const SliverToBoxAdapter();
+              return SliverList(
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  if (index == 0) {
+                    return const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
                       child: Text(
                         'Albums sur cet appareil',
                         style: TextStyle(
@@ -603,57 +681,68 @@ class _LibraryPageState extends State<_LibraryPage> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                    );
+                  }
+                  final entry = entries[index - 1];
+                  return ListTile(
+                    leading: const Icon(Icons.album_outlined),
+                    title: Text(entry.key),
+                    subtitle: Text(
+                      '${entry.value.length} titres · ${entry.value.first.artist}',
                     ),
-                  ...albums.entries.map(
-                    (entry) => ListTile(
-                      leading: const Icon(Icons.album_outlined),
-                      title: Text(entry.key),
-                      subtitle: Text(
-                        '${entry.value.length} titres · ${entry.value.first.artist}',
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => _TrackCollectionPage(
-                            title: entry.key,
-                            tracks: entry.value,
-                          ),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => _TrackCollectionPage(
+                          title: entry.key,
+                          tracks: entry.value,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  );
+                }, childCount: entries.length + 1),
               );
             },
           ),
-          const SizedBox(height: 12),
-          ...playlists.map(
-            (name) => ListTile(
-              leading: const Icon(Icons.queue_music),
-              title: Text(name),
-              subtitle: Text('${playlistTracks[name]?.length ?? 0} titres'),
-              trailing: PopupMenuButton<String>(
-                tooltip: 'Options',
-                onSelected: (value) {
-                  if (value == 'rename') renamePlaylist(name);
-                  if (value == 'delete') deletePlaylist(name);
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'rename', child: Text('Renommer')),
-                  PopupMenuItem(value: 'delete', child: Text('Supprimer')),
-                ],
-              ),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => _PlaylistPage(
-                    name: name,
-                    trackIds: playlistTracks[name] ?? const [],
-                    onChanged: _savePlaylist,
-                  ),
-                ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                'Playlists locales',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
+          ),
+          SliverList(
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final name = playlists[index];
+              return ListTile(
+                leading: const Icon(Icons.queue_music),
+                title: Text(name),
+                subtitle: Text('${playlistTracks[name]?.length ?? 0} titres'),
+                trailing: PopupMenuButton<String>(
+                  tooltip: 'Options',
+                  onSelected: (value) {
+                    if (value == 'rename') renamePlaylist(name);
+                    if (value == 'delete') deletePlaylist(name);
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                    PopupMenuItem(value: 'delete', child: Text('Supprimer')),
+                  ],
+                ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => _PlaylistPage(
+                      name: name,
+                      trackIds: playlistTracks[name] ?? const [],
+                      onChanged: _savePlaylist,
+                    ),
+                  ),
+                ),
+              );
+            }, childCount: playlists.length),
           ),
         ],
       ),
@@ -685,9 +774,24 @@ class _SpotifyLibrarySectionState extends State<_SpotifyLibrarySection> {
   }
 
   Future<void> _restoreConnection() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (mounted) {
-      setState(() => connected = prefs.getBool('spotify_connected') ?? false);
+    try {
+      final isConnected = await SpotifyService.instance.isConnected();
+      SpotifyService.connectionChanges.value = isConnected;
+      if (mounted) setState(() => connected = isConnected);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.message ?? 'Impossible de vérifier la session Spotify.',
+            ),
+          ),
+        );
+      }
+    } on MissingPluginException catch (error) {
+      if (mounted) {
+        _showSpotifyError(context, 'Stockage sécurisé indisponible : $error');
+      }
     }
   }
 
@@ -843,29 +947,14 @@ class _SpotifyPlaylistsTabState extends State<_SpotifyPlaylistsTab> {
   }
 
   Future<void> _createPlaylist() async {
-    final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Nouvelle playlist Spotify'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nom'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Créer'),
-          ),
-        ],
+      builder: (context) => const _TextEntryDialog(
+        title: 'Nouvelle playlist Spotify',
+        actionLabel: 'Créer',
+        fieldLabel: 'Nom',
       ),
     );
-    controller.dispose();
     if (!mounted || name == null || name.trim().isEmpty) return;
     try {
       await SpotifyService.instance.createPlaylist(name);
@@ -891,50 +980,58 @@ class _SpotifyPlaylistsTabState extends State<_SpotifyPlaylistsTab> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<SpotifyPlaylist>>(
-      future: playlists,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _SpotifyLoadError(error: snapshot.error!, onRetry: _refresh);
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.data!.isEmpty) {
-          return const Center(child: Text('Aucune playlist Spotify.'));
-        }
-        return ListView.builder(
-          itemCount: snapshot.data!.length + 1,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return ListTile(
-                title: const Text('Tes playlists Spotify'),
-                trailing: IconButton(
-                  tooltip: 'Créer une playlist',
-                  onPressed: _createPlaylist,
-                  icon: const Icon(Icons.add),
-                ),
+    return Column(
+      children: [
+        ListTile(
+          title: const Text('Tes playlists Spotify'),
+          trailing: IconButton(
+            tooltip: 'Créer une playlist',
+            onPressed: _createPlaylist,
+            icon: const Icon(Icons.add),
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<SpotifyPlaylist>>(
+            future: playlists,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return _SpotifyLoadError(
+                  error: snapshot.error!,
+                  onRetry: _refresh,
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.data!.isEmpty) {
+                return const Center(child: Text('Aucune playlist Spotify.'));
+              }
+              return ListView.builder(
+                itemCount: snapshot.data!.length,
+                itemBuilder: (context, index) {
+                  final playlist = snapshot.data![index];
+                  return ListTile(
+                    leading: _SpotifyArtwork(url: playlist.imageUrl, size: 52),
+                    title: Text(playlist.name, maxLines: 1),
+                    subtitle: Text(
+                      '${playlist.trackCount} titres'
+                      '${playlist.owner.isEmpty ? '' : ' · ${playlist.owner}'}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            _SpotifyPlaylistPage(playlist: playlist),
+                      ),
+                    ),
+                  );
+                },
               );
-            }
-            final playlist = snapshot.data![index - 1];
-            return ListTile(
-              leading: _SpotifyArtwork(url: playlist.imageUrl, size: 52),
-              title: Text(playlist.name, maxLines: 1),
-              subtitle: Text(
-                '${playlist.trackCount} titres'
-                '${playlist.owner.isEmpty ? '' : ' · ${playlist.owner}'}',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => _SpotifyPlaylistPage(playlist: playlist),
-                ),
-              ),
-            );
-          },
-        );
-      },
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1176,6 +1273,15 @@ class _SpotifyTrackRow extends StatefulWidget {
 class _SpotifyTrackRowState extends State<_SpotifyTrackRow> {
   late bool isSaved = widget.isSaved;
 
+  @override
+  void didUpdateWidget(covariant _SpotifyTrackRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track.id != widget.track.id ||
+        oldWidget.isSaved != widget.isSaved) {
+      isSaved = widget.isSaved;
+    }
+  }
+
   Future<void> _play(BuildContext context) async {
     try {
       await SpotifyService.instance.playTrack(widget.track.uri);
@@ -1366,11 +1472,19 @@ class _SpotifyPlaybackBar extends StatefulWidget {
 
 class _SpotifyPlaybackBarState extends State<_SpotifyPlaybackBar> {
   late Future<SpotifyPlayback?> playback;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     playback = SpotifyService.instance.getPlayback();
+    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
   }
 
   void _refresh() {
@@ -1695,33 +1809,34 @@ class _PlaylistPageState extends State<_PlaylistPage> {
         .toList();
     return Scaffold(
       appBar: AppBar(title: Text(widget.name)),
-      body: ReorderableListView(
-        onReorderItem: _reorderTracks,
-        children: [
-          for (final track in tracks)
-            ListTile(
-              key: ValueKey(track.id),
-              leading: TrackArtwork(uri: track.artUrl, width: 48, height: 48),
-              title: Text(track.title),
-              subtitle: Text(track.artist),
-              onTap: () => playTrackQueue(tracks, track),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Lire',
-                    onPressed: () => playTrackQueue(tracks, track),
-                    icon: const Icon(Icons.play_arrow),
-                  ),
-                  IconButton(
-                    tooltip: 'Retirer de la playlist',
-                    onPressed: () => _removeTrack(track.id),
-                    icon: const Icon(Icons.remove_circle_outline),
-                  ),
-                ],
-              ),
+      body: ReorderableListView.builder(
+        itemCount: tracks.length,
+        itemBuilder: (context, index) {
+          final track = tracks[index];
+          return ListTile(
+            key: ValueKey(track.id),
+            leading: TrackArtwork(uri: track.artUrl, width: 48, height: 48),
+            title: Text(track.title),
+            subtitle: Text(track.artist),
+            onTap: () => playTrackQueue(tracks, track),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Lire',
+                  onPressed: () => playTrackQueue(tracks, track),
+                  icon: const Icon(Icons.play_arrow),
+                ),
+                IconButton(
+                  tooltip: 'Retirer de la playlist',
+                  onPressed: () => _removeTrack(track.id),
+                  icon: const Icon(Icons.remove_circle_outline),
+                ),
+              ],
             ),
-        ],
+          );
+        },
+        onReorderItem: _reorderTracks,
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: _addTrack,
@@ -1741,15 +1856,15 @@ class _TrackCollectionPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
-      body: ListView(
-        children: tracks
-            .map(
-              (track) => TrackTile(
-                track: track,
-                onPlay: () => playTrackQueue(tracks, track),
-              ),
-            )
-            .toList(),
+      body: ListView.builder(
+        itemCount: tracks.length,
+        itemBuilder: (context, index) {
+          final track = tracks[index];
+          return TrackTile(
+            track: track,
+            onPlay: () => playTrackQueue(tracks, track),
+          );
+        },
       ),
     );
   }
@@ -1764,8 +1879,6 @@ class _SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<_SettingsPage> {
   static const _platform = MethodChannel('com.spotiduck.app/settings');
   final TextEditingController _spotifyClientId = TextEditingController();
-  double quality = 2;
-  double crossfade = 0;
   int sleepMinutes = 0;
   bool spotifyConnected = false;
   bool spotifyConnecting = false;
@@ -1773,20 +1886,45 @@ class _SettingsPageState extends State<_SettingsPage> {
   @override
   void initState() {
     super.initState();
+    SpotifyService.connectionChanges.addListener(_spotifyConnectionChanged);
+    _restoreSpotifyConnection();
     SharedPreferences.getInstance().then((prefs) {
       if (!mounted) return;
       setState(() {
-        quality = prefs.getDouble('audio_quality') ?? 2;
-        crossfade = prefs.getDouble('crossfade_seconds') ?? 0;
         sleepMinutes = prefs.getInt('sleep_minutes') ?? 0;
         _spotifyClientId.text = prefs.getString('spotify_client_id') ?? '';
-        spotifyConnected = prefs.getBool('spotify_connected') ?? false;
       });
     });
   }
 
+  Future<void> _restoreSpotifyConnection() async {
+    try {
+      final connected = await SpotifyService.instance.isConnected();
+      SpotifyService.connectionChanges.value = connected;
+      if (mounted) setState(() => spotifyConnected = connected);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _showSpotifyError(
+          context,
+          error.message ?? 'Impossible de vérifier la session Spotify.',
+        );
+      }
+    } on MissingPluginException catch (error) {
+      if (mounted) {
+        _showSpotifyError(context, 'Stockage sécurisé indisponible : $error');
+      }
+    }
+  }
+
+  void _spotifyConnectionChanged() {
+    if (mounted) {
+      setState(() => spotifyConnected = SpotifyService.connectionChanges.value);
+    }
+  }
+
   @override
   void dispose() {
+    SpotifyService.connectionChanges.removeListener(_spotifyConnectionChanged);
     _spotifyClientId.dispose();
     super.dispose();
   }
@@ -1807,9 +1945,6 @@ class _SettingsPageState extends State<_SettingsPage> {
         throw StateError('Le Client ID Spotify n’a pas pu être enregistré.');
       }
       await SpotifyService.instance.connect(clientId);
-      if (!await prefs.setBool('spotify_connected', true)) {
-        throw StateError('La connexion Spotify n’a pas pu être enregistrée.');
-      }
       if (mounted) {
         setState(() {
           spotifyConnected = true;
@@ -1845,10 +1980,6 @@ class _SettingsPageState extends State<_SettingsPage> {
   Future<void> _disconnectSpotify() async {
     try {
       await SpotifyService.instance.disconnect();
-      final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setBool('spotify_connected', false)) {
-        throw StateError('La déconnexion Spotify n’a pas pu être enregistrée.');
-      }
       if (mounted) {
         setState(() => spotifyConnected = false);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2069,45 +2200,6 @@ class _SettingsPageState extends State<_SettingsPage> {
           ),
           const Divider(),
           ListTile(
-            leading: const Icon(Icons.graphic_eq),
-            title: const Text('Qualité audio'),
-            subtitle: const Text(
-              'Préférence enregistrée pour les sources compatibles',
-            ),
-            trailing: DropdownButton<double>(
-              value: quality,
-              onChanged: (value) async {
-                if (value == null) return;
-                setState(() => quality = value);
-                await _saveAudioSetting('audio_quality', value);
-              },
-              items: const [
-                DropdownMenuItem(value: 1, child: Text('Éco')),
-                DropdownMenuItem(value: 2, child: Text('Standard')),
-                DropdownMenuItem(value: 3, child: Text('Élevée')),
-              ],
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.blur_on),
-            title: const Text('Fondu enchaîné'),
-            subtitle: Text(
-              crossfade == 0 ? 'Désactivé' : '${crossfade.round()} secondes',
-            ),
-            trailing: SizedBox(
-              width: 160,
-              child: Slider(
-                value: crossfade,
-                max: 12,
-                divisions: 12,
-                label: crossfade == 0 ? 'Off' : '${crossfade.round()} s',
-                onChanged: (value) => setState(() => crossfade = value),
-                onChangeEnd: (value) =>
-                    _saveAudioSetting('crossfade_seconds', value),
-              ),
-            ),
-          ),
-          ListTile(
             leading: const Icon(Icons.bedtime),
             title: const Text('Minuteur de sommeil'),
             subtitle: Text(
@@ -2323,6 +2415,8 @@ class TrackTile extends StatelessWidget {
   Future<void> _download(BuildContext context, Track track) async {
     final client = http.Client();
     File? temporaryFile;
+    File? destinationFile;
+    File? previousFile;
     try {
       final response = await client
           .send(http.Request('GET', Uri.parse(track.url)))
@@ -2339,19 +2433,52 @@ class TrackTile extends StatelessWidget {
         }
         return;
       }
+      const maxDownloadBytes = 100 * 1024 * 1024;
+      if (response.contentLength != null &&
+          response.contentLength! > maxDownloadBytes) {
+        throw const FormatException(
+          'Le fichier dépasse la limite de téléchargement de 100 Mo.',
+        );
+      }
       final dir = await getApplicationDocumentsDirectory();
       final destination = File('${dir.path}/offline-${track.id}.mp3');
+      destinationFile = destination;
       final temp = File('${destination.path}.part');
       temporaryFile = temp;
+      final backup = File('${destination.path}.previous');
+      if (await backup.exists()) {
+        if (await destination.exists()) {
+          await backup.delete();
+        } else {
+          await backup.rename(destination.path);
+        }
+      }
       final sink = temp.openWrite();
+      var downloadedBytes = 0;
       try {
-        await response.stream.forEach(sink.add);
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 20),
+        )) {
+          downloadedBytes += chunk.length;
+          if (downloadedBytes > maxDownloadBytes) {
+            throw const FormatException(
+              'Le fichier dépasse la limite de téléchargement de 100 Mo.',
+            );
+          }
+          sink.add(chunk);
+        }
         await sink.flush();
       } finally {
         await sink.close();
       }
-      if (destination.existsSync()) await destination.delete();
+      if (await destination.exists()) {
+        previousFile = backup;
+        await destination.rename(previousFile.path);
+      }
       await temp.rename(destination.path);
+      if (previousFile != null && await previousFile.exists()) {
+        await previousFile.delete();
+      }
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('${track.title} téléchargé')));
@@ -2366,10 +2493,18 @@ class TrackTile extends StatelessWidget {
       if (context.mounted) {
         _showDownloadError(context, error.message ?? 'Délai dépassé');
       }
+    } on FormatException catch (error) {
+      if (context.mounted) _showDownloadError(context, error.message);
     } finally {
       client.close();
       if (temporaryFile?.existsSync() ?? false) {
         await temporaryFile!.delete();
+      }
+      if (previousFile != null &&
+          destinationFile != null &&
+          await previousFile.exists() &&
+          !await destinationFile.exists()) {
+        await previousFile.rename(destinationFile.path);
       }
     }
   }
@@ -2445,6 +2580,173 @@ class MiniPlayer extends StatelessWidget {
       },
     );
   }
+}
+
+class _FavoritesPage extends StatefulWidget {
+  const _FavoritesPage();
+
+  @override
+  State<_FavoritesPage> createState() => _FavoritesPageState();
+}
+
+class _FavoritesPageState extends State<_FavoritesPage> {
+  late Future<List<String>> favorites;
+
+  @override
+  void initState() {
+    super.initState();
+    favorites = _loadFavorites();
+  }
+
+  Future<List<String>> _loadFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList('favorites') ?? const [];
+  }
+
+  void _refresh() => setState(() => favorites = _loadFavorites());
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Favoris'),
+        actions: [
+          IconButton(
+            tooltip: 'Actualiser',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<String>>(
+        future: favorites,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Text(
+                'Impossible de charger les favoris : ${snapshot.error}',
+              ),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.data!.isEmpty) {
+            return const Center(child: Text('Aucun favori enregistré.'));
+          }
+          return ValueListenableBuilder<List<Track>>(
+            valueListenable: MediaLibrary.tracks,
+            builder: (context, tracks, _) {
+              final favoriteIds = snapshot.data!.toSet();
+              final savedTracks = tracks
+                  .where((track) => favoriteIds.contains(track.id))
+                  .toList(growable: false);
+              if (savedTracks.isEmpty) {
+                return const Center(
+                  child: Text('Aucun favori disponible dans la bibliothèque.'),
+                );
+              }
+              return ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: savedTracks.length,
+                itemBuilder: (context, index) =>
+                    TrackTile(track: savedTracks[index]),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FavoriteButton extends StatefulWidget {
+  const _FavoriteButton({required this.item});
+
+  final MediaItem item;
+
+  @override
+  State<_FavoriteButton> createState() => _FavoriteButtonState();
+}
+
+class _FavoriteButtonState extends State<_FavoriteButton> {
+  bool isFavorite = false;
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final favorites = prefs.getStringList('favorites') ?? const [];
+      if (mounted) {
+        setState(() {
+          isFavorite = favorites.contains(widget.item.id);
+          loading = false;
+        });
+      }
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message ?? 'Impossible de charger les favoris.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _toggle() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final favorites = List<String>.of(
+        prefs.getStringList('favorites') ?? const [],
+      );
+      if (isFavorite) {
+        favorites.remove(widget.item.id);
+      } else {
+        favorites.add(widget.item.id);
+      }
+      if (!await prefs.setStringList('favorites', favorites)) {
+        throw StateError('Les favoris n’ont pas pu être enregistrés.');
+      }
+      if (!mounted) return;
+      setState(() => isFavorite = !isFavorite);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isFavorite ? 'Ajouté aux favoris' : 'Retiré des favoris',
+          ),
+        ),
+      );
+    } on PlatformException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.message ?? 'Impossible d’enregistrer le favori.',
+            ),
+          ),
+        );
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris',
+    onPressed: loading ? null : _toggle,
+    icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border),
+  );
 }
 
 class FullPlayer extends StatelessWidget {
@@ -2542,33 +2844,7 @@ class FullPlayer extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    IconButton(
-                      tooltip: 'Favori',
-                      onPressed: () async {
-                        final prefs = await SharedPreferences.getInstance();
-                        final favorites =
-                            prefs.getStringList('favorites') ?? const [];
-                        final updated = List<String>.of(favorites);
-                        if (updated.contains(item.id)) {
-                          updated.remove(item.id);
-                        } else {
-                          updated.add(item.id);
-                        }
-                        await prefs.setStringList('favorites', updated);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                updated.contains(item.id)
-                                    ? 'Ajouté aux favoris'
-                                    : 'Retiré des favoris',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.favorite_border),
-                    ),
+                    _FavoriteButton(item: item),
                     IconButton(
                       tooltip: 'File d’attente',
                       onPressed: () {

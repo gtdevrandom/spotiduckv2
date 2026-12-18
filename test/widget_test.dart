@@ -49,6 +49,61 @@ void main() {
     expect(find.textContaining('spotiduck://callback'), findsOneWidget);
   });
 
+  testWidgets('local playlist creation is available from the library', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const SpotiDuckApp());
+    await tester.tap(find.text('Bibliothèque'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Essai');
+    await tester.tap(find.text('Créer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Essai'), findsOneWidget);
+  });
+
+  testWidgets('library exposes saved local favorites', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'favorites': [demoCatalog.first.id],
+    });
+    await tester.pumpWidget(const SpotiDuckApp());
+    await tester.tap(find.text('Bibliothèque'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Favoris'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(demoCatalog.first.title), findsOneWidget);
+  });
+
+  testWidgets('player favorite control persists and reflects its state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FullPlayer(
+            item: const MediaItem(id: '1', title: 'Track'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Ajouter aux favoris'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Ajouter aux favoris'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Retirer des favoris'), findsOneWidget);
+    expect(
+      SharedPreferences.getInstance().then(
+        (prefs) => prefs.getStringList('favorites'),
+      ),
+      completion(['1']),
+    );
+  });
+
   test('device scan adds local audio items to the catalog', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(

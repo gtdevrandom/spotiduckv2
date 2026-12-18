@@ -10,6 +10,18 @@ val keyPropertiesFile = rootProject.file("key.properties")
 val keyProperties = Properties()
 if (keyPropertiesFile.exists()) {
     keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+    val requiredSigningProperties = listOf(
+        "keyAlias",
+        "keyPassword",
+        "storeFile",
+        "storePassword"
+    )
+    val missingSigningProperties = requiredSigningProperties.filter {
+        keyProperties.getProperty(it).isNullOrBlank()
+    }
+    require(missingSigningProperties.isEmpty()) {
+        "Release signing configuration is incomplete: ${missingSigningProperties.joinToString()}"
+    }
 }
 val flutterCompileSdk = flutter.compileSdkVersion
 val flutterNdkVersion = flutter.ndkVersion
@@ -49,10 +61,8 @@ extensions.configure<ApplicationExtension> {
 
     buildTypes {
         release {
-            signingConfig = if (keyPropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            if (keyPropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }

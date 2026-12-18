@@ -176,6 +176,7 @@ class SpotifyPlayback {
 class SpotifyService {
   SpotifyService._();
 
+  static const _requestTimeout = Duration(seconds: 20);
   static final SpotifyService instance = SpotifyService._();
   static final ValueNotifier<bool> connectionChanges = ValueNotifier(false);
 
@@ -486,13 +487,17 @@ class SpotifyService {
     final encodedBody = body == null ? null : jsonEncode(body);
     switch (method) {
       case 'GET':
-        return http.get(uri, headers: headers);
+        return _withTimeout(http.get(uri, headers: headers));
       case 'POST':
-        return http.post(uri, headers: headers, body: encodedBody);
+        return _withTimeout(
+          http.post(uri, headers: headers, body: encodedBody),
+        );
       case 'PUT':
-        return http.put(uri, headers: headers, body: encodedBody);
+        return _withTimeout(http.put(uri, headers: headers, body: encodedBody));
       case 'DELETE':
-        return http.delete(uri, headers: headers, body: encodedBody);
+        return _withTimeout(
+          http.delete(uri, headers: headers, body: encodedBody),
+        );
       default:
         throw ArgumentError.value(method, 'method', 'Unsupported HTTP method');
     }
@@ -517,14 +522,16 @@ class SpotifyService {
     if (refreshToken == null || clientId == null) {
       throw const SpotifyException('Reconnecte ton compte Spotify.');
     }
-    final response = await http.post(
-      Uri.https('accounts.spotify.com', '/api/token'),
-      headers: const {'Accept': 'application/json'},
-      body: {
-        'client_id': clientId,
-        'grant_type': 'refresh_token',
-        'refresh_token': refreshToken,
-      },
+    final response = await _withTimeout(
+      http.post(
+        Uri.https('accounts.spotify.com', '/api/token'),
+        headers: const {'Accept': 'application/json'},
+        body: {
+          'client_id': clientId,
+          'grant_type': 'refresh_token',
+          'refresh_token': refreshToken,
+        },
+      ),
     );
     if (response.statusCode == 400 || response.statusCode == 401) {
       await disconnect();
@@ -540,10 +547,12 @@ class SpotifyService {
   Future<Map<String, dynamic>> _requestTokens(
     Map<String, String> parameters,
   ) async {
-    final response = await http.post(
-      Uri.https('accounts.spotify.com', '/api/token'),
-      headers: const {'Accept': 'application/json'},
-      body: parameters,
+    final response = await _withTimeout(
+      http.post(
+        Uri.https('accounts.spotify.com', '/api/token'),
+        headers: const {'Accept': 'application/json'},
+        body: parameters,
+      ),
     );
     return _parseTokenResponse(response);
   }
@@ -632,6 +641,12 @@ class SpotifyService {
   }
 
   String _errorMessage(http.Response response) {
+    if (response.statusCode == 429) {
+      final retryAfter = int.tryParse(response.headers['retry-after'] ?? '');
+      return retryAfter == null
+          ? 'Spotify limite temporairement les requêtes. Réessaie plus tard.'
+          : 'Spotify limite temporairement les requêtes. Réessaie dans $retryAfter secondes.';
+    }
     String? detail;
     if (response.body.isNotEmpty) {
       try {
@@ -650,6 +665,14 @@ class SpotifyService {
         ? 'Erreur Spotify (${response.statusCode}).'
         : 'Erreur Spotify : $detail';
   }
+
+  Future<http.Response> _withTimeout(Future<http.Response> request) =>
+      request.timeout(
+        _requestTimeout,
+        onTimeout: () => throw const SpotifyException(
+          'La requête Spotify a dépassé le délai autorisé. Réessaie.',
+        ),
+      );
 
   String _randomUrlSafe(int byteCount) {
     final random = Random.secure();

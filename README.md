@@ -63,7 +63,7 @@ Les captures de l'application seront ajoutées ici après un premier build Andro
 - Création, renommage, suppression et réorganisation de playlists locales ;
 - Favoris, file d'attente, aléatoire et répétition ;
 - Export/import JSON de sauvegarde ;
-- Qualité audio, fondu enchaîné et minuteur de sommeil ;
+- Minuteur de sommeil ;
 - Actions clavier, casque, Bluetooth et verrouillage via MediaSession.
 
 ## Permissions Android
@@ -109,6 +109,7 @@ flutter build apk --release
 ```
 
 L'APK est produit dans `build/app/outputs/flutter-apk/app-release.apk`.
+Sans `android/key.properties`, la compilation locale de release est non signée et Android ne l'installera pas comme mise à jour d'une release signée.
 
 ## Build et Releases GitHub
 
@@ -116,10 +117,11 @@ Le workflow `.github/workflows/release.yml` :
 
 - fonctionne sur les pushes vers `main`, les tags `v*` et par exécution manuelle ;
 - installe JDK 17, Android SDK et Flutter ;
-- analyse le code et compile un APK de release ;
-- à chaque push vers `main`, incrémente le numéro de patch après le dernier tag stable (`vX.Y.Z`) et publie une GitHub Release avec notes générées ;
+- analyse le code, exécute les tests et compile un APK de release ;
+- à chaque push vers `main`, calcule un numéro de patch unique à partir du dernier tag stable (`vX.Y.Z`) et du nombre de commits depuis ce tag, puis publie une GitHub Release avec notes générées ;
 - utilise le numéro d'exécution GitHub comme `versionCode` Android ;
-- publie également une release quand un tag `v*` est poussé ; une exécution manuelle produit un artifact sans créer de release.
+- publie également une release quand un tag `v*` est poussé ; une exécution manuelle produit un artifact sans créer de release ;
+- exige une clé de signature persistante configurée dans les secrets GitHub pour toute publication ; les builds manuels sans clé sont non signés et ne peuvent pas être installés comme mise à jour d'une release signée.
 
 Créer manuellement une release avec une version précise :
 
@@ -128,9 +130,9 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-## Signature optionnelle
+## Signature des Releases
 
-Sans secrets, GitHub produit un APK signé avec la clé de debug disponible pendant le build. Pour une signature permanente :
+Les Releases GitHub ne sont publiées que si un keystore persistant est configuré. Sans secrets, le workflow échoue avant la publication plutôt que de distribuer un APK signé avec une clé debug temporaire. Pour configurer la signature :
 
 1. Générez un keystore :
    ```bash
@@ -147,4 +149,6 @@ Sans secrets, GitHub produit un APK signé avec la clé de debug disponible pend
    - `ANDROID_KEY_PASSWORD`
    - `ANDROID_STORE_PASSWORD`
 
-Le workflow détectera automatiquement les secrets et configurera la clé de release.
+Le workflow détectera automatiquement ces secrets et configurera la clé de release. Conservez une copie sécurisée du keystore : les versions ultérieures doivent être signées avec la même clé pour s'installer comme mise à jour.
+
+La qualité audio configurable et le fondu enchaîné ne sont pas pris en charge par le lecteur actuel et ne sont donc pas proposés dans les paramètres.
