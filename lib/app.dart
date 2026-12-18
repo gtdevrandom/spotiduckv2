@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -200,6 +200,7 @@ class _LibraryPageState extends State<_LibraryPage> {
       ),
     );
     controller.dispose();
+    if (!mounted) return;
     if (name == null || name.trim().isEmpty) return;
     final normalized = name.trim();
     if (playlists.contains(normalized)) return;
@@ -301,7 +302,7 @@ class _PlaylistPageState extends State<_PlaylistPage> {
             .toList(),
       ),
     );
-    if (selectedId == null) return;
+    if (!mounted || selectedId == null) return;
     setState(() => trackIds.add(selectedId));
     await widget.onChanged(widget.name, trackIds);
   }
@@ -312,7 +313,6 @@ class _PlaylistPageState extends State<_PlaylistPage> {
   }
 
   Future<void> _reorderTracks(int oldIndex, int newIndex) async {
-    if (newIndex > oldIndex) newIndex--;
     setState(() {
       final id = trackIds.removeAt(oldIndex);
       trackIds.insert(newIndex, id);
@@ -330,7 +330,7 @@ class _PlaylistPageState extends State<_PlaylistPage> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.name)),
       body: ReorderableListView(
-        onReorder: _reorderTracks,
+        onReorderItem: _reorderTracks,
         children: [
           for (final track in tracks)
             ListTile(
@@ -458,7 +458,7 @@ class TrackTile extends StatelessWidget {
           width: 56,
           height: 56,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => const SizedBox(
+          errorBuilder: (_, _, _) => const SizedBox(
             width: 56,
             height: 56,
             child: ColoredBox(
@@ -551,13 +551,15 @@ class TrackTile extends StatelessWidget {
         );
       }
     } on http.ClientException catch (error) {
-      _showDownloadError(context, error.message);
+      if (context.mounted) _showDownloadError(context, error.message);
     } on SocketException catch (error) {
-      _showDownloadError(context, error.message);
+      if (context.mounted) _showDownloadError(context, error.message);
     } on FileSystemException catch (error) {
-      _showDownloadError(context, error.message);
+      if (context.mounted) _showDownloadError(context, error.message);
     } on TimeoutException catch (error) {
-      _showDownloadError(context, error.message ?? 'Délai dépassé');
+      if (context.mounted) {
+        _showDownloadError(context, error.message ?? 'Délai dépassé');
+      }
     } finally {
       client.close();
       if (temporaryFile?.existsSync() ?? false) {

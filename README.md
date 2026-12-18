@@ -15,6 +15,7 @@ SpotiDuck est un **prototype de lecteur Android** construit avec **Flutter**. Il
 **Flutter** offre ici le meilleur équilibre entre rapidité de développement, interface cohérente Android/iOS et intégration Android native pour la lecture. Le projet utilise :
 
 - `just_audio` pour la lecture audio ;
+- `material_ui` pour l'interface Material ;
 - `audio_service` pour la notification persistante, les boutons média, le verrouillage et les commandes Bluetooth/casque ;
 - Android `Media3`/AudioService avec `FOREGROUND_SERVICE_MEDIA_PLAYBACK` ;
 - `shared_preferences` pour les paramètres et playlists locales ;
@@ -70,12 +71,13 @@ Pour améliorer la stabilité en arrière-plan :
 
 ## Compiler localement
 
-Prérequis : Flutter 3.32+ (canal stable, Dart 3.8+), JDK 17 et Android SDK.
+Prérequis : Flutter 3.50+ (canal stable, Dart 3.13+), JDK 17 et Android SDK.
 
 ```bash
 flutter create --platforms=android --no-pub .
 flutter pub get
 flutter run
+flutter test
 flutter build apk --release
 ```
 

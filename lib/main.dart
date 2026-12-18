@@ -1,5 +1,7 @@
+import 'dart:ui' show Color;
+
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding, runApp;
 
 import 'app.dart';
 import 'audio_handler.dart';
@@ -14,7 +16,7 @@ Future<void> main() async {
       androidNotificationIcon: 'drawable/ic_stat_music_note',
       notificationColor: Color(0xFF65D6C4),
       androidNotificationOngoing: true,
-      androidStopForegroundOnPause: false,
+      androidStopForegroundOnPause: true,
     ),
   );
   runApp(const SpotiDuckApp());

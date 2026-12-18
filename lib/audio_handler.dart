@@ -91,7 +91,7 @@ class SpotiDuckAudioHandler extends BaseAudioHandler
   Future<void> play() => player.play();
 
   @override
-  Future<void> onCustomAction(String name, [Map<String, dynamic>? extras]) async {
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
     if (name == 'playTrack') {
       final trackId = extras?['id'] as String?;
       for (final track in tracks) {
