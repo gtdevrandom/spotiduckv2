@@ -107,6 +107,55 @@ void main() {
     },
   );
 
+  test('OAuth rejects a callback with the wrong destination', () async {
+    var tokenRequests = 0;
+    final client = MockClient((_) async {
+      tokenRequests++;
+      return http.Response('{}', 200);
+    });
+    final service = SpotifyService(
+      httpClient: client,
+      tokenStore: _MemoryTokenStore(),
+      authenticator: ({required url, required callbackUrlScheme}) async =>
+          'https://callback.example/?code=code&state=wrong',
+    );
+
+    await expectLater(
+      service.connect('client-id'),
+      throwsA(
+        isA<SpotifyException>().having(
+          (error) => error.message,
+          'message',
+          contains('callback Spotify'),
+        ),
+      ),
+    );
+    expect(tokenRequests, 0);
+    client.close();
+  });
+
+  test('refresh keeps the existing refresh token', () async {
+    final tokenStore = _validTokens()
+      ..values['spotify_access_expires_at'] = '0';
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/token') {
+        expect(request.bodyFields['grant_type'], 'refresh_token');
+        expect(request.bodyFields['refresh_token'], 'refresh-token');
+        return http.Response(
+          jsonEncode({'access_token': 'new-access-token', 'expires_in': 3600}),
+          200,
+        );
+      }
+      if (request.url.path == '/v1/me') {
+        return http.Response(jsonEncode({'id': 'user-id'}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    final service = SpotifyService(httpClient: client, tokenStore: tokenStore);
+
+    expect(await service.getProfile(), isA<Map<String, dynamic>>());
+  });
+
   test('expired OAuth refresh token clears the stored session', () async {
     final tokenStore = _validTokens()
       ..values['spotify_access_expires_at'] = '0';

@@ -341,6 +341,9 @@ class SpotifyService {
         callbackUrlScheme: callbackScheme,
       ),
     );
+    if (callback.scheme != callbackScheme || callback.host != 'callback') {
+      throw const SpotifyException('Le callback Spotify est invalide.');
+    }
     final callbackError = callback.queryParameters['error'];
     if (callbackError != null) {
       throw SpotifyException('Spotify a refusé la connexion : $callbackError');
