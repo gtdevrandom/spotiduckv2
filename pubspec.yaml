@@ -21,7 +21,9 @@ dependencies:
   flutter_web_auth_2: ^6.1.0
   url_launcher: ^6.3.3
   cupertino_icons: ^1.0.8
-
+  palette_generator: ^0.3.3+7
+  cached_network_image: ^4.1.2
+  shimmer: ^4.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -29,3 +31,16 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/
+  fonts:
+    - family: DM Sans
+      fonts:
+        - asset: assets/fonts/DM Sans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/DM Sans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/DM Sans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/DM Sans-ExtraBold.ttf
+          weight: 800

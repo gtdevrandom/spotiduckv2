@@ -45,7 +45,7 @@ void main() {
     await tester.tap(find.text('Recherche'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Luna');
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 301));
 
     expect(find.text('Midnight Drive'), findsOneWidget);
     expect(find.text('Afterglow'), findsNothing);
@@ -71,7 +71,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const SpotiDuckApp());
-    await tester.tap(find.text('Paramètres'));
+    await tester.tap(find.byTooltip('Réglages'));
     await tester.pumpAndSettle();
 
     expect(find.text('Client ID Spotify'), findsOneWidget);
@@ -90,6 +90,7 @@ void main() {
     });
 
     await tester.pumpWidget(const SpotiDuckApp());
+    await tester.tap(find.byTooltip('Réglages'));
     await tester.pumpAndSettle();
 
     final timerAction = _testAudioHandler.customActions.single;
@@ -121,9 +122,11 @@ void main() {
     );
 
     await tester.pumpWidget(const SpotiDuckApp());
-    await tester.tap(find.text('Paramètres'));
+    await tester.tap(find.byTooltip('Réglages'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Importer une sauvegarde'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Retour'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bibliothèque'));
     await tester.pumpAndSettle();
